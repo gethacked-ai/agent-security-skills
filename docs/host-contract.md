@@ -1,9 +1,9 @@
-# Kova Host Contract — Agent Security Skills Pack
+# Host Contract — Agent Security Skills Pack
 
 | Field | Value |
 |---|---|
 | Document type | Implementation specification |
-| Audience | A Kova implementer (Rust) building native support for this pack |
+| Audience | Any agent host implementer, in any language, building native support for this pack |
 | Pack | `agent-security-skills` version `1.0.0` (`manifest.json`) |
 | Pack root | the directory that holds `manifest.json` (the pack checkout) |
 | As-of | 2026-12-05 |
@@ -13,6 +13,11 @@ This document describes what a host must implement to run this pack; it does not
 — read the pack. Where the two disagree, the pack wins and this document is wrong. Claims about the pack were
 checked against the files in the pack root on the as-of date; Appendix A lists what was verified and what does
 not match.
+
+This specification is written for **any** agent host. It names no particular host, and it is not tied to one
+language, runtime or vendor. A host-specific addendum — the events one platform exposes, the tools one
+runtime has, the receipt one client prints — can be layered on top of this document without changing it. The
+pack ships no such addendum.
 
 ---
 
@@ -51,7 +56,7 @@ limitations"). The eleven skills, exactly as listed in `manifest.json` `skills[]
 
 ```text
                     +--------------------------------+     +-------------------+
-                    |          KOVA HOST             |     |  PACK (read-only)  |
+                    |         AGENT HOST             |     |  PACK (read-only)  |
  skills dirs  ----->|  scanner -> resolver           |     | manifest.json     |
  (project/user/      |  (only <dir>/SKILL.md)         |<--->| routing/*.md      |
   managed/plugin)    |        |                       |     | gates/*.sh|.ps1   |
@@ -139,7 +144,7 @@ Additional parsing rules:
 
 What this pack actually uses: **only `name`, `description` and `metadata.version`** in all eleven skills. No
 `when_to_use`, no `allowed-tools`, no visibility flags. The host MUST still implement the optional fields so
-third-party packs work, but Kova's own conformance path is the three-field subset.
+third-party packs work, but the conformance path of a host implementing this pack is the three-field subset.
 
 ### 2.4 Naming constraints
 
@@ -159,7 +164,7 @@ Reserved names the host MUST NOT claim: a folder named `synced` outside a plugin
 anything beginning `anthropic-skills:`.
 
 Every skill name in this pack satisfies all of the above: 11 names, all `[a-z0-9-]`, longest
-`software-supply-chain-security` (31 characters).
+`software-supply-chain-security` (30 characters).
 
 ### 2.5 Size limit
 
@@ -187,7 +192,7 @@ context instead of 2.8 KB, and the pack would be judged on token cost rather tha
 
 - Skills MUST be enumerated at session start.
 - The host MUST re-read the skill directories when they change — a file watcher or an equivalent — so that
-  an install performed during a session is picked up without a restart. Kova MUST expose the change to the
+  an install performed during a session is picked up without a restart. The host MUST expose the change to the
   model as a context update, not merely invalidate an internal cache.
 - A skill that appears mid-session MUST be invocable by name immediately.
 
@@ -228,7 +233,7 @@ present it through the same permission surface it uses for user-approved tools. 
 With `disable-model-invocation: true`, a model-initiated call MUST be blocked unless the user's own message
 contains `/<name>` as a separate word.
 
-This pack uses neither flag today. Kova MUST implement both so third-party packs work.
+This pack uses neither flag today. The host MUST implement both so third-party packs work.
 
 ## 4. The pack manifest
 
@@ -270,8 +275,8 @@ relative to its own location, so a fresh checkout works without installation.
 
 | # | Rule |
 |---|---|
-| M1 | A host MUST re-read `manifest.json` at session start. It MUST NOT hardcode the eleven skill names. The pack will grow: `code-standards`, `secure-deployment` and `tdd` were added after the eight-skill README was written. |
-| M2 | A host MUST support at minimum the routing family it is running. A Kova host that reads `AGENTS.md` uses `routing.agents.md`; a Claude-Code-style host uses `routing.claude.md`. `routing.agents.md` is the correct template for Kova. |
+| M1 | A host MUST re-read `manifest.json` at session start. It MUST NOT hardcode the eleven skill names. The pack will grow: the four `local` skills in this release — `code-standards`, `secure-deployment`, `security-fix-cycle` and `tdd` — were added after the original seven-skill bundle. |
+| M2 | A host MUST support at minimum the routing family it is running. A host that reads `AGENTS.md` uses `routing.agents.md`; a Claude-Code-style host uses `routing.claude.md`. `routing.agents.md` is the correct template for a host with no client-specific routing file of its own. |
 | M3 | A host that cannot honour the `gates` section MUST say so at install time. Silent non-implementation is the failure mode that makes a user believe a gate is protecting them when it is not. |
 | M4 | A host MUST treat `manifest.skills[].description` and the skill's own frontmatter `description` as the same value. A mismatch is a pack integrity failure, and the pack's verifier treats it as one. |
 | M5 | A host MUST NOT install `named-skills/`. Those are frontmatter-stripped reading copies and are not skills. |
@@ -357,15 +362,15 @@ say so at install time (rule M3) and MUST NOT advertise them.
 
 Both gates are POSIX shell wrappers around an embedded Python 3 decision core, with behavioural PowerShell
 twins that need nothing but Windows PowerShell 5.1+. Their logic is host-neutral: each reads a JSON payload
-on stdin and exits 0 (allow) or 2 (block), with the reason on stderr. A Kova implementer MUST reproduce the
+on stdin and exits 0 (allow) or 2 (block), with the reason on stderr. A host implementer MUST reproduce the
 decision logic; it MAY reuse the scripts verbatim only if it can invoke a POSIX shell and Python 3 on the
-target machine, which on Windows it generally cannot — the PowerShell twins are the portable form there.
+target machine, which on Windows a host generally cannot — the PowerShell twins are the portable form there.
 
 The gates are **off by default**: `install.sh --gates` registers them, `uninstall.sh --gates` removes them,
 and `gates/README.md` documents both. `gates/claude-hooks.json` is the hook fragment the installer merges
 into the settings file, substituting `{{GATES_DIR}}` with the absolute path of the `gates/` directory:
 `Stop` with an empty matcher runs `stop-gate.sh`; `PreToolUse` with matcher `Write|Edit|MultiEdit` runs
-`secret-gate.sh`. A Kova host does not need this file — it needs the events it describes.
+`secret-gate.sh`. A host does not need this file — it needs the events it describes.
 
 ### 6.2 The stop gate
 
@@ -526,12 +531,12 @@ the gate as comprehensive secret scanning.
 
 ### 6.4 Known gate limitations the host MUST account for
 
-| Limitation | Consequence for Kova |
+| Limitation | Consequence for the host |
 |---|---|
-| The stop gate sees only mutations made through the file tools | A file changed by `sed -i` or a redirect is not counted, so that session is not gated. Kova's own tool set determines what is gated. |
+| The stop gate sees only mutations made through the file tools | A file changed by `sed -i` or a redirect is not counted, so that session is not gated. The host's own tool set determines what is gated. |
 | The "no check exists" escape is asserted by the agent | The gate cannot verify the claim; it only checks that the agent said it. |
 | A broken gate is silent | Every failure path allows the action and reports nothing. A user who suspects a dead gate MUST be able to run it by hand with a payload on stdin and read the exit code. |
-| The POSIX and PowerShell twins must stay in sync | The pattern list lives in the embedded Python core of `stop-gate.sh` and in `$SpecPatterns` of `stop-gate.ps1`. A port to Rust MUST cover the full list, not a subset. |
+| The POSIX and PowerShell twins must stay in sync | The pattern list lives in the embedded Python core of `stop-gate.sh` and in `$SpecPatterns` of `stop-gate.ps1`. A port to a host-native implementation MUST cover the full list, not a subset. |
 
 ### 6.5 The host event contract
 
@@ -558,7 +563,7 @@ receipt or an error message; MUST keep the block reason free of transcript conte
 condition and not the evidence; and MUST read the transcript locally, by the gate, only for the duration of
 the decision.
 
-## 7. The Kova implementation checklist
+## 7. The host implementation checklist
 
 Each item is a binary outcome. Tick or do not tick; there is no partial.
 
@@ -573,14 +578,14 @@ Each item is a binary outcome. Tick or do not tick; there is no partial.
 | 5 | **Instruction-file merger** | The merger implements all eight rows of the Section 5.2 table, including: multiple begin markers ⇒ stop and report; begin without end ⇒ stop and report; identical content ⇒ no-op; the `pack-version:` line is rewritten to `manifest.pack.version`; the merge is idempotent; a backup is taken and reported; the user's existing instructions are byte-preserved. |
 | 6 | **Two blocking events** | The host can block a stop with a reason, and can deny a write with a reason. Both reasons reach the agent as text. |
 | 7 | **Counter and fail-open** | A per-session, per-gate counter exists and is used by the escape valve; any internal gate error allows the action and never blocks a session. |
-| 8 | **Verifier** | A Kova-side verifier equivalent to `verify.sh` exists and runs on demand. It checks manifest↔skill consistency (name, version, description), relative link resolution, routing-block presence and uniqueness, and installed-skill presence. It prints a PASS/FAIL receipt and exits non-zero on failure. |
+| 8 | **Verifier** | A host-side verifier equivalent to `verify.sh` exists and runs on demand. It checks manifest↔skill consistency (name, version, description), relative link resolution, routing-block presence and uniqueness, and installed-skill presence. It prints a PASS/FAIL receipt and exits non-zero on failure. |
 | 9 | **Routing self-test** | A test drives the agent with one prompt per routing stage and asserts the expected skill was selected. Keep it small and cheap: a table of about a dozen prompts with their expected skill, driven from `evals/cases.json` and the routing table. |
-| 10 | **Pack conformance** | Kova can load this pack, verify every skill against the manifest, run the routing self-test, and print the same receipt shape a Claude Code user gets. |
+| 10 | **Pack conformance** | The host can load this pack, verify every skill against the manifest, run the routing self-test, and print the same receipt shape a Claude Code user gets. |
 
 ### 7.2 The routing self-test corpus
 
 `evals/cases.json` already exists and is the right source. It holds 35 cases, each `{id, prompt,
-expected_primary, acceptable_optional, checks, execution}`. A Kova self-test SHOULD drive a subset of
+expected_primary, acceptable_optional, checks, execution}`. A host self-test SHOULD drive a subset of
 roughly a dozen of these, covering every stage plus the negative cases. The two negative cases matter most,
 because over-activation is the pack's main failure mode:
 
@@ -603,13 +608,13 @@ Four routing stages have no `evals/cases.json` case and MUST be added by the imp
 `code-standards`), **Test** (expect `tdd`), **Ship** (expect `secure-deployment`) and **Fix** (expect
 `security-fix-cycle`).
 `cases.json` carries `execution: manual-oracle-unimplemented` on most entries — it is a task specification,
-not an executable oracle — so the Kova self-test asserts **which skill was selected**, a far cheaper
+not an executable oracle — so the host self-test asserts **which skill was selected**, a far cheaper
 assertion.
 
 ### 7.3 The receipt shape
 
-Kova's receipt MUST be comparable with `verify.sh`'s, so that a user can run both and diff the result. The
-shape below is `verify.sh`'s actual output, with the real values from this machine on 2026-12-05:
+The host's receipt MUST be comparable with `verify.sh`'s, so that a user can run both and diff the result. The
+shape below is `verify.sh`'s actual output, with the real values from a reference run:
 
 ```text
 === agent-security-skills 1.0.0 - post-install self-test ===
@@ -636,7 +641,7 @@ PACK agent-security-skills 1.0.0 — target: claude — RESULT: FAIL (1 required
 note: 1 optional check skipped (gates are optional and off by default)
 ```
 
-The em dashes in the final line are U+2014 in the verifier's source. A Kova receipt MUST reproduce the line
+The em dashes in the final line are U+2014 in the verifier's source. A host receipt MUST reproduce the line
 exactly, dashes included, if the two receipts are to be diffable.
 
 Contract of the receipt:
@@ -651,22 +656,6 @@ Contract of the receipt:
 | Exit codes | 0 = all required checks passed; 1 = a required check failed; 2 = the verifier could not run. |
 | Detail rows | `[STATUS] <check id>: <detail>`. One per finding. |
 | Machine mode | A `--json` equivalent MUST emit `pack`, `version`, `target`, `root`, `skills_dir`, `instruction_file`, `result`, `exit_code`, and a `checks[]` array of `{id, name, status, summary, rows[]}`. |
-
-## 8. Open questions for the owner
-
-These are decisions the owner must make. This document cannot settle them, and each one changes what Kova
-builds.
-
-| # | Question | Why it is open | What it costs to decide now |
-|---|---|---|---|
-| Q1 | Should Kova support the Claude Code **plugin** format? | The pack's precedence model treats plugin skills as namespaced and coexisting. Supporting plugins means implementing namespacing, an install path, and a trust boundary for third-party content. | Low to defer: the pack installs today with no plugin. High to retrofit: namespacing touches the resolver, the `/` menu and the context injector. |
-| Q2 | Should Kova's gates **block by default or opt in**? | The pack sets `gates.optional: true` and `verify.sh` skips check 7 when gates are not registered. Blocking by default changes every turn for every user. | Defaulting wrong means every Kova user gets a blocked turn they did not ask for. |
-| Q3 | Should Kova implement a **shared "pack" abstraction** — one manifest format, one routing-block format, one gate interface — that other hosts also implement, rather than a Kova-specific one? | The pack is already host-neutral: `manifest.json` has per-family routing entries and a generic `gates.events` list. A shared abstraction turns Kova into a reference host rather than the only host. | Building Kova-specific first is cheaper now and probably more expensive later: the abstraction boundary is the expensive part to move. |
-| Q4 | How should Kova **report a partially implemented pack** — for example, skills and routing present, gates absent? | Rule M3 requires saying so, but not the form. A silent warning gets missed; a hard failure blocks a usable installation. | Needs a decision on whether partial support is a warning, a status line, or a receipt row. |
-| Q5 | Should the pack ship a **machine-readable "stage → skill → gate" table** so a host can drive routing without a natural-language routing block? | **This is the strongest long-term option.** The routing table in `routing/*.md` is prose-plus-markdown; a host must parse a Markdown table to learn that "Review" means `security-review` plus `code-standards`. A machine-readable table makes routing deterministic and testable, and makes the routing self-test (item 9) assert against data rather than against prose. | Cost: the routing block and the machine table must be kept in sync, or the table becomes a second source of truth that drifts. It also changes `verify.sh` (check 3 becomes "table and block agree") and every host that reads the block. |
-| Q6 | Should Kova **reuse the pack's gate scripts** or reimplement the gate logic in Rust? | The pack ships two POSIX-shell gates with embedded Python 3 cores plus PowerShell twins that need only Windows PowerShell 5.1+. The logic is portable; the invocation is not — a Rust host cannot rely on a POSIX shell, and shelling out to PowerShell to reach a gate is a worse dependency than porting the gate. | Reimplementing in Rust gives Kova a native, dependency-free gate and one behaviour on every platform. Reusing the scripts gives byte-identical behaviour but makes the gate conditional on an interpreter, and makes Kova's receipt depend on the pack's scripts rather than on Kova. |
-| Q7 | Should the pack supply a **`tdd` skill**, or should `tdd` be a documented host requirement? | **Closed.** The pack now ships `skills/tdd/` and lists it in `manifest.json` `skills[]`, so the Test stage resolves to an installed directory. A host that cannot install it still has to report the stage as unsatisfiable. | Answered. The remaining cost is that `tdd` is now part of the pack's install surface and its manifest entry. |
-| Q8 | Should `README.md` and `AGENTS.md` be brought back in line with the manifest? | **Closed.** `README.md` now describes eleven skills and the full component set; `AGENTS.md` carries the same stage table and rules as `routing/agents.md`; `SHA256SUMS.txt` covers every file in the tree except itself. | Answered. The remaining cost is that every future skill changes three documents and the checksum file together. |
 
 ## Appendix A — Verified facts and pack state
 
@@ -700,4 +689,3 @@ builds.
 | `AGENTS.md` routing table | **Agrees.** Its marker block is byte-identical to the one in `routing/agents.md`; the "Execution rules" section sits outside the markers. |
 | `SHA256SUMS.txt` coverage | Every file in the tree except `SHA256SUMS.txt` itself, sorted, two-space format, relative to the pack root. |
 | `maintainers/validate.py` | Documented in `README.md` as failing against this tree (asserts a seven-skill set at version 4.0.0). It is the audit record, not a passing test. |
-| Claude Code installation state | All 11 skills discoverable at `~/.claude/skills/`. The routing block is **not** merged into `~/.claude/CLAUDE.md`; a hand-written paraphrase is there instead. The gates are **not** registered in `~/.claude/settings.json`. `verify.sh --target claude` therefore exits 1 on check 5 and skips check 7. |
