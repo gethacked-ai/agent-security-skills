@@ -20,11 +20,12 @@ Reads the session transcript and works out two things: whether the session mutat
 file (a `Write`, `Edit`, `MultiEdit` or `NotebookEdit` tool call) and whether, *after*
 the last such mutation, the session ran a command that looks like a check or a test
 (`pytest`, `npm test`, `cargo clippy`, `tsc --noEmit`, `ruff check`, `eslint`, `mypy`,
-`make test`, `ctest`, `tox`, or any command containing `test`, `check` or `lint` as a
-word). No mutation means nothing to verify, so the stop is allowed. A mutation with no
-later check means the agent has not demonstrated that its change works, so the stop is
-blocked and the agent is told to run the project's check and test commands and report
-what they printed — or to say explicitly that no check exists for the change and why.
+`make test`, `ctest`, `tox`, this pack's own `verify.sh` / `verify.ps1`, or any command
+containing `test`, `check` or `lint` as a word). No mutation means nothing to verify,
+so the stop is allowed. A mutation with no later check means the agent has not
+demonstrated that its change works, so the stop is blocked and the agent is told to
+run the project's check and test commands and report what they printed — or to say
+explicitly that no check exists for the change and why.
 The check is for the *presence* of a verification, not its outcome: a failing test run
 still satisfies the gate, and reporting the failure is the agent's job.
 
@@ -148,10 +149,11 @@ written and the target path.
 
 ## Limitations
 
-- The stop-gate recognises common test and lint command patterns. A project with an
-  unusual check command needs its pattern added to the `SPEC` list in the embedded
-  Python core of `stop-gate.sh` **and** to `$SpecPatterns` in `stop-gate.ps1`; the two
-  must stay in sync or the platforms behave differently.
+- The stop-gate recognises common test and lint command patterns, and this pack's own
+  `verify.sh` / `verify.ps1`. A project with an unusual check command needs its pattern
+  added to the `SPEC` list in the embedded Python core of `stop-gate.sh` **and** to
+  `$SpecPatterns` in `stop-gate.ps1`; the two must stay in sync or the platforms behave
+  differently.
 - The stop-gate sees mutations made through the file tools. A file changed by a shell
   command (`sed -i`, a redirect) is not counted as a mutation, so a session that
   edits that way is not gated.

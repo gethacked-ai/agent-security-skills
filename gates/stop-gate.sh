@@ -89,6 +89,9 @@ SPEC = [re.compile(p, re.I) for p in (
     r"\bbiome\s+check\b",
     r"\bdeno\s+check\b",
     r"\bswift\s+test\b",
+    # The pack's own verifier. Precise on purpose: a script named verify.<ext>,
+    # never the bare word "verify", which any command could contain.
+    r"\bverify\.(?:sh|ps1|py|js|mjs|ts|rb|go)\b",
 )]
 GENERIC = re.compile(r"\b(?:tests?|checks?|lints?|linting|typecheck|type-check)\b", re.I)
 

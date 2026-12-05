@@ -55,7 +55,10 @@ $SpecPatterns = @(
     '\bpyright\b',
     '\bbiome\s+check\b',
     '\bdeno\s+check\b',
-    '\bswift\s+test\b'
+    '\bswift\s+test\b',
+    # The pack's own verifier. Precise on purpose: a script named verify.<ext>,
+    # never the bare word "verify", which any command could contain.
+    '\bverify\.(?:sh|ps1|py|js|mjs|ts|rb|go)\b'
 )
 $Spec = @($SpecPatterns | ForEach-Object { [regex]::new($_, 'IgnoreCase') })
 $Generic = [regex]::new('\b(?:tests?|checks?|lints?|linting|typecheck|type-check)\b', 'IgnoreCase')
