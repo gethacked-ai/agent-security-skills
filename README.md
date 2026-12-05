@@ -7,7 +7,7 @@ Releases and their notes: **https://github.com/gethacked-ai/agent-security-skill
 
 ## Licence
 
-MIT. The full text is in [LICENSE](LICENSE). Copyright (c) 2026 LegendBuilder.
+MIT. The full text is in [LICENSE](LICENSE). Copyright (c) 2026 GetHacked.
 
 The licence covers this repository's contents only. It grants no rights to third-party standards, documentation, advisories or tooling the skills reference by link.
 

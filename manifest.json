@@ -3,7 +3,7 @@
     "name": "agent-security-skills",
     "version": "1.0.0",
     "license": "MIT",
-    "copyright": "Copyright (c) 2026 LegendBuilder",
+    "copyright": "Copyright (c) 2026 GetHacked",
     "homepage": "https://github.com/gethacked-ai/agent-security-skills",
     "description": "Defensive security skills for coding agents, plus the routing, gates and installer that make them apply automatically."
   },

@@ -235,7 +235,7 @@ This pack uses neither flag today. Kova MUST implement both so third-party packs
 ### 4.1 `manifest.json` structure
 
 `pack` block — `name` (`agent-security-skills`), `version` (`1.0.0`), `license` (`MIT`), `copyright`
-(`Copyright (c) 2026 LegendBuilder`), `homepage` (`https://github.com/gethacked-ai/agent-security-skills`),
+(`Copyright (c) 2026 GetHacked`), `homepage` (`https://github.com/gethacked-ai/agent-security-skills`),
 `description`.
 
 `skills[]` — eleven entries, each with:
