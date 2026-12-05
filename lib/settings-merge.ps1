@@ -179,8 +179,10 @@ function Register-Gates {
         return $result
     }
     if (-not (Test-Path -LiteralPath $GatesJson -PathType Leaf)) {
-        $result.Status = "failed - $GatesJson not found"
-        Write-Warn "No gate definition found at $GatesJson; the skills and routing block were installed anyway."
+        $result.Status = "NOT INSTALLED - no gate definition found at $GatesJson"
+        $result.Error = "no gate definition found at $GatesJson"
+        Write-Warn "No gate definition found at $GatesJson; the gates are NOT installed."
+        Write-Warn 'The skills and routing block were installed anyway.'
         return $result
     }
 
@@ -191,9 +193,10 @@ function Register-Gates {
     $merge = Merge-Settings -SettingsPath $SettingsFile -GatesJsonPath $GatesJson `
         -GatesDirectory $GatesDirectory -PackRoot $Root -Mode 'merge'
     if ($merge.Error) {
-        $result.Status = "failed - $($merge.Error)"
+        $result.Status = "NOT INSTALLED - $($merge.Error)"
         $result.Error = $merge.Error
         Write-Warn "Could not register the gates: $($merge.Error)"
+        Write-Warn "The gates are NOT installed and $SettingsFile was not changed."
         return $result
     }
     if ($merge.Changed) {

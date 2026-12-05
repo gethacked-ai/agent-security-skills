@@ -22,3 +22,12 @@ jget() {
 jget_all() {
   awk -F'\t' -v pre="$2" 'index($1,pre)==1 && length($1)>length(pre) {print $1 "\t" $3}' "$1"
 }
+
+# skills_table <flat-file> -> one record per skill, tab separated:
+#   name <TAB> version <TAB> dir <TAB> source <TAB> description
+# An empty field is written as "-". The whole list is produced by one pass
+# over the flattened manifest, so a caller reads every skill from this single
+# table instead of spawning a reader per skill and per field.
+skills_table() {
+  awk -f "$LIB_DIR/skills.awk" "$1"
+}

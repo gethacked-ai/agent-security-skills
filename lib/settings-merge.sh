@@ -261,48 +261,111 @@ out('FILE=%s' % settings_path)
 MERGE_PY
 }
 
-# settings_merge <settings-file> <gates-dir> <pack-root> <gates-json|-> <mode> <out-file>
-#   Runs the merge helper and leaves its report in <out-file>.
-settings_merge() {
-  local settings="$1" gates_dir="$2" pack_root="$3" gates_json="$4" mode="$5" out="$6"
-  write_merge_helper
-  if command -v node >/dev/null 2>&1; then
-    node "$WORKDIR/merge-settings.js" "$settings" "$gates_dir" "$pack_root" "$gates_json" "$mode" > "$out" 2>"$WORKDIR/gates.err" || true
-  elif command -v python3 >/dev/null 2>&1; then
-    python3 "$WORKDIR/merge-settings.py" "$settings" "$gates_dir" "$pack_root" "$gates_json" "$mode" > "$out" 2>"$WORKDIR/gates.err" || true
-  elif command -v python >/dev/null 2>&1; then
-    python "$WORKDIR/merge-settings.py" "$settings" "$gates_dir" "$pack_root" "$gates_json" "$mode" > "$out" 2>"$WORKDIR/gates.err" || true
-  else
-    : > "$out"
-    printf 'no node or python on PATH to merge settings.json safely\n' > "$WORKDIR/gates.err"
+# ensure_settings_file <settings-file> - make sure there is a settings file to
+# merge into. A user who has none yet gets an empty one: the merge helper
+# reads the file as JSON, so "not there yet" must not look like "broken".
+# The pack only ever calls this with --gates.
+ensure_settings_file() {
+  local f="$1" dir
+  dir=$(dirname -- "$f")
+  if [ ! -d "$dir" ]; then mkdir -p -- "$dir"; fi
+  if [ ! -f "$f" ]; then printf '{}\n' > "$f"; fi
+}
+
+# print_gates_err - show why the merge helper failed, so the user can see why
+# the gates are not in place instead of only being told that they are not.
+print_gates_err() {
+  if [ -s "$WORKDIR/gates.err" ]; then
+    warn "Merge helper output:"
+    sed -n '1,10p' "$WORKDIR/gates.err" >&2
   fi
 }
 
+# settings_merge <settings-file> <gates-dir> <pack-root> <gates-json|-> <mode> <out-file>
+#   Runs the merge helper and leaves its report in <out-file>.
+#   Returns 0 when the merge ran and wrote a report, and 1 when it could not
+#   be performed at all - no JSON interpreter on PATH, or the helper died.
+#   The caller must not treat "the merge did not run" as "the gates are
+#   already registered": the gates are simply not in place.
+settings_merge() {
+  local settings="$1" gates_dir="$2" pack_root="$3" gates_json="$4" mode="$5" out="$6"
+  local runner="" script="" rc=0
+  write_merge_helper
+  if command -v node >/dev/null 2>&1; then
+    runner="node"; script="$WORKDIR/merge-settings.js"
+  elif command -v python3 >/dev/null 2>&1; then
+    runner="python3"; script="$WORKDIR/merge-settings.py"
+  elif command -v python >/dev/null 2>&1; then
+    runner="python"; script="$WORKDIR/merge-settings.py"
+  else
+    : > "$out"
+    printf 'no node or python on PATH to merge settings.json safely\n' > "$WORKDIR/gates.err"
+    return 1
+  fi
+  "$runner" "$script" "$settings" "$gates_dir" "$pack_root" "$gates_json" "$mode" > "$out" 2>"$WORKDIR/gates.err" || rc=$?
+  if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
+    if [ ! -s "$WORKDIR/gates.err" ]; then
+      printf 'the %s merge helper exited with code %s and wrote no report\n' "$runner" "$rc" > "$WORKDIR/gates.err"
+    fi
+    return 1
+  fi
+  return 0
+}
+
 # gates_register <settings-file> <gates-dir> <pack-root> <gates-json> <timestamp>
-#   Registers the pack's gate hooks. Sets GATES_STATUS and GATES_INSTALLED.
+#   Registers the pack's gate hooks. Sets GATES_STATUS, GATES_INSTALLED,
+#   GATES_FAILED and GATES_REASON.
+#   Returns 0 when the gates are in place and 1 when they are not.
 gates_register() {
   local settings_file="$1" gates_dir="$2" pack_root="$3" gates_json="$4" ts="$5"
-  local merge_out g_changed g_added g_repl g_removed g_error bak
+  local merge_out g_changed g_added g_repl g_removed g_error bak rc created=0
   merge_out="$WORKDIR/gates.out"
   # Snapshot the settings file BEFORE the merge, so the backup holds the
   # user's original content and not the merged result.
   if [ -f "$settings_file" ]; then
     cp -p -- "$settings_file" "$WORKDIR/settings.orig"
+  else
+    # The merge reads the settings file as JSON, so a user who has none yet
+    # gets an empty one to merge into.
+    created=1
+    ensure_settings_file "$settings_file"
   fi
-  settings_merge "$settings_file" "$gates_dir" "$pack_root" "$gates_json" merge "$merge_out"
+  rc=0
+  settings_merge "$settings_file" "$gates_dir" "$pack_root" "$gates_json" merge "$merge_out" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    # The merge never ran. The gates are NOT in place, and the receipt must
+    # not say that they are.
+    if [ "$created" = "1" ]; then rm -f -- "$settings_file"; fi
+    GATES_STATUS="NOT INSTALLED - the settings file could not be merged"
+    GATES_INSTALLED="no"
+    GATES_FAILED="1"
+    GATES_REASON="no JSON interpreter (node or python) is on PATH, so the gate hooks could not be merged into $settings_file"
+    warn "Could not register the gates: no JSON interpreter (node or python) is on PATH."
+    warn "The gates are NOT installed and $settings_file was not changed."
+    print_gates_err
+    FAILED_CHECKS="${FAILED_CHECKS}gates: could not merge the gate hooks into $settings_file (no node or python on PATH)
+"
+    return 1
+  fi
   g_changed=$(sed -n 's/^CHANGED=//p' "$merge_out" | head -1)
   g_added=$(sed -n 's/^ADDED=//p' "$merge_out" | head -1)
   g_repl=$(sed -n 's/^REPLACED=//p' "$merge_out" | head -1)
   g_removed=$(sed -n 's/^REMOVED=//p' "$merge_out" | head -1)
   g_error=$(sed -n 's/^ERROR=//p' "$merge_out" | head -1)
   if [ -n "$g_error" ]; then
-    GATES_STATUS="failed - $g_error"
+    if [ "$created" = "1" ]; then rm -f -- "$settings_file"; fi
+    GATES_STATUS="NOT INSTALLED - $g_error"
+    GATES_INSTALLED="no"
+    GATES_FAILED="1"
+    GATES_REASON="$g_error"
     warn "Could not register the gates: $g_error"
-    [ -s "$WORKDIR/gates.err" ] && sed -n '1,5p' "$WORKDIR/gates.err" >&2
+    warn "The gates are NOT installed and $settings_file was not changed."
+    print_gates_err
     FAILED_CHECKS="${FAILED_CHECKS}gates: $g_error
 "
-    VERDICT="FAIL"
-  elif [ "$g_changed" = "1" ]; then
+    return 1
+  fi
+  if [ "$g_changed" = "1" ]; then
     bak="$settings_file.bak-$ts"
     if [ -f "$WORKDIR/settings.orig" ]; then
       cp -p -- "$WORKDIR/settings.orig" "$bak"
@@ -317,22 +380,35 @@ gates_register() {
     GATES_INSTALLED="yes"
     GATES_STATUS="already registered - unchanged"
   fi
+  return 0
 }
 
 # gates_unregister <settings-file> <gates-dir> <pack-root>
-#   Removes the pack's gate hooks. Sets GATES_REMOVED.
+#   Removes the pack's gate hooks. Sets GATES_REMOVED and GATES_FAILED.
+#   Returns 0 when the pack's entries are gone and 1 when they are not.
 gates_unregister() {
   local settings_file="$1" gates_dir="$2" pack_root="$3"
-  local merge_out g_error g_removed
+  local merge_out g_error g_removed rc=0
   merge_out="$WORKDIR/gates.out"
-  settings_merge "$settings_file" "$gates_dir" "$pack_root" - remove "$merge_out"
+  settings_merge "$settings_file" "$gates_dir" "$pack_root" - remove "$merge_out" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    GATES_REMOVED="failed - the settings file could not be merged, so the pack's gate entries are still registered"
+    GATES_FAILED="1"
+    warn "Could not remove the gate entries: no JSON interpreter (node or python) is on PATH."
+    warn "The pack's gate entries are still registered in $settings_file."
+    print_gates_err
+    return 1
+  fi
   g_error=$(sed -n 's/^ERROR=//p' "$merge_out" | head -1)
   g_removed=$(sed -n 's/^REMOVED=//p' "$merge_out" | head -1)
   if [ -n "$g_error" ]; then
     GATES_REMOVED="failed - $g_error"
+    GATES_FAILED="1"
     warn "Could not remove the gate entries: $g_error"
-  else
-    GATES_REMOVED="yes ($g_removed pack entries removed from $settings_file)"
-    act "gates       : removed $g_removed pack entries from $settings_file"
+    print_gates_err
+    return 1
   fi
+  GATES_REMOVED="yes ($g_removed pack entries removed from $settings_file)"
+  act "gates       : removed $g_removed pack entries from $settings_file"
+  return 0
 }

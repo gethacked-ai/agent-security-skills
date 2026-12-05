@@ -194,8 +194,11 @@ TIMESTAMP=$(date +%Y%m%d-%H%M%S 2>/dev/null || printf 'unknown')
 BACKUPS=""
 GATES_STATUS="not requested"
 GATES_INSTALLED="no"
+GATES_FAILED="0"
+GATES_REASON=""
 ROUTING_STATUS="pending"
 VERDICT="PASS"
+VERIFIER_VERDICT="PASS"
 FAILED_CHECKS=""
 
 # ---- routing block, prepared as exact bytes
@@ -212,16 +215,12 @@ case "$ROUTING_ACTION" in
 esac
 
 # ---- skill list
-SKILL_NAMES=""
-i=0
-while :; do
-  n=$(jget "$FLAT" "skills[$i].name")
-  [ -n "$n" ] || break
-  SKILL_NAMES="${SKILL_NAMES}${n}
-"
-  i=$((i + 1))
-done
-[ -n "$SKILL_NAMES" ] || die "manifest lists no skills"
+# The manifest is flattened once and the whole skill list is read from that
+# one file. The loops below never spawn a reader per skill and per field,
+# which is what made a full install take minutes on a Windows shell.
+SKILLS_TABLE="$WORKDIR/skills.table"
+skills_table "$FLAT" > "$SKILLS_TABLE" || die "cannot read the skill list from $MANIFEST"
+[ -s "$SKILLS_TABLE" ] || die "manifest lists no skills"
 
 # ---------------------------------------------------------------- dry run
 
@@ -236,9 +235,10 @@ if [ "$DRY" = "1" ]; then
   say "Gates       : $( [ "$GATES" = "1" ] && echo requested || echo not requested )"
   hdr "Actions"
   say "create directory  $SKILLS_DIR (if missing)"
-  for n in $SKILL_NAMES; do
+  while IFS=$'\t' read -r n v d s desc; do
+    [ -n "$n" ] || continue
     say "copy skill        $n  ->  $SKILLS_DIR/$n  (replaces the directory as a unit)"
-  done
+  done < "$SKILLS_TABLE"
   say "merge routing     $ROUTING_ACTION  ->  $INSTRUCTION_FILE"
   case "$ROUTING_ACTION" in
     append|update) say "backup            $INSTRUCTION_FILE.bak-$TIMESTAMP" ;;
@@ -288,20 +288,11 @@ act "instruction : $INSTRUCTION_FILE"
 
 mkdir -p "$SKILLS_DIR"
 
-while IFS= read -r n; do
+while IFS=$'\t' read -r n v d s desc; do
   [ -n "$n" ] || continue
-  d=""
-  j=0
-  while :; do
-    nm=$(jget "$FLAT" "skills[$j].name")
-    [ -n "$nm" ] || break
-    if [ "$nm" = "$n" ]; then
-      d=$(jget "$FLAT" "skills[$j].dir")
-      [ -n "$d" ] || d=$(jget "$FLAT" "skills[$j].source")
-      break
-    fi
-    j=$((j + 1))
-  done
+  if [ "$d" = "-" ]; then d=""; fi
+  if [ "$s" = "-" ]; then s=""; fi
+  if [ -z "$d" ]; then d="$s"; fi
   [ -n "$d" ] || continue
   src="$ROOT/$d"
   dst="$SKILLS_DIR/$n"
@@ -311,9 +302,7 @@ while IFS= read -r n; do
   fi
   cp -a "$src" "$dst"
   act "skill       : $n -> $dst"
-done <<SKILLS
-$SKILL_NAMES
-SKILLS
+done < "$SKILLS_TABLE"
 
 # ---- routing merge
 routing_apply "$INSTRUCTION_FILE" "$ROUTING_ACTION" "$WORKDIR" "$TIMESTAMP"
@@ -326,10 +315,15 @@ if [ "$GATES" = "1" ]; then
     GATES_STATUS="skipped - gates are currently implemented for Claude Code only"
     warn "Gates are currently implemented for Claude Code only; the skills and routing block were installed anyway."
   elif [ ! -f "$GATES_JSON" ]; then
-    GATES_STATUS="failed - $GATES_JSON not found"
-    warn "No gate definition found at $GATES_JSON; the skills and routing block were installed anyway."
+    GATES_STATUS="NOT INSTALLED - no gate definition found at $GATES_JSON"
+    GATES_FAILED="1"
+    GATES_REASON="no gate definition found at $GATES_JSON"
+    warn "No gate definition found at $GATES_JSON; the gates are NOT installed."
+    warn "The skills and routing block were installed anyway."
+    FAILED_CHECKS="${FAILED_CHECKS}gates: no gate definition found at $GATES_JSON
+"
   else
-    gates_register "$SETTINGS_FILE" "$ROOT/gates" "$ROOT" "$GATES_JSON" "$TIMESTAMP"
+    gates_register "$SETTINGS_FILE" "$ROOT/gates" "$ROOT" "$GATES_JSON" "$TIMESTAMP" || GATES_FAILED="1"
   fi
 fi
 
@@ -345,9 +339,9 @@ if [ -f "$VERIFIER" ]; then
   set -e
   printf '%s\n' "$vout"
   if [ "$vrc" -eq 0 ] && ! printf '%s' "$vout" | grep -q 'VERDICT: FAIL'; then
-    VERDICT="PASS"
+    VERIFIER_VERDICT="PASS"
   else
-    VERDICT="FAIL"
+    VERIFIER_VERDICT="FAIL"
     FAILED_CHECKS="${FAILED_CHECKS}pack verifier ($VERIFIER_REL) exited $vrc
 "
   fi
@@ -356,20 +350,25 @@ else
   builtin_fail=0
   n_present=0
   total=0
-  while IFS= read -r n; do
+  while IFS=$'\t' read -r n v d s desc; do
     [ -n "$n" ] || continue
     total=$((total + 1))
     if [ -f "$SKILLS_DIR/$n/SKILL.md" ]; then n_present=$((n_present + 1)); else builtin_fail=1; fi
-  done <<SKILLS2
-$SKILL_NAMES
-SKILLS2
+  done < "$SKILLS_TABLE"
   say "  skills present : $n_present / $total"
   if [ "$n_present" -eq "$total" ]; then say "  PASS  every manifest skill is present"; else say "  FAIL  some skills are missing"; fi
   n_begin=$(count_occurrences "$MARKER_BEGIN" "$INSTRUCTION_FILE")
   n_end=$(count_occurrences "$MARKER_END" "$INSTRUCTION_FILE")
   if [ "$n_begin" = "1" ] && [ "$n_end" = "1" ]; then say "  PASS  routing block present exactly once"; else say "  FAIL  routing block markers begin=$n_begin end=$n_end"; builtin_fail=1; fi
-  if [ "$builtin_fail" = "0" ]; then VERDICT="PASS"; else VERDICT="FAIL"; FAILED_CHECKS="${FAILED_CHECKS}built-in checks
+  if [ "$builtin_fail" = "0" ]; then VERIFIER_VERDICT="PASS"; else VERIFIER_VERDICT="FAIL"; FAILED_CHECKS="${FAILED_CHECKS}built-in checks
 "; fi
+fi
+
+# The overall verdict is decided once, here: a gates failure must not be
+# overwritten by a passing verifier, and a passing verifier must not hide a
+# gates failure.
+if [ "$GATES_FAILED" = "1" ] || [ "$VERIFIER_VERDICT" = "FAIL" ]; then
+  VERDICT="FAIL"
 fi
 
 # ----------------------------------------------------------------- receipt
@@ -392,31 +391,32 @@ else
 fi
 hdr "Skills"
 printf '   %-32s %-10s %s\n' "SKILL" "VERSION" "AT DESTINATION"
-while IFS= read -r n; do
+while IFS=$'\t' read -r n v d s desc; do
   [ -n "$n" ] || continue
-  v=""
-  j=0
-  while :; do
-    nm=$(jget "$FLAT" "skills[$j].name")
-    [ -n "$nm" ] || break
-    if [ "$nm" = "$n" ]; then v=$(jget "$FLAT" "skills[$j].version"); break; fi
-    j=$((j + 1))
-  done
+  if [ "$v" = "-" ]; then v=""; fi
   if [ -f "$SKILLS_DIR/$n/SKILL.md" ]; then st="present"; else st="MISSING"; fi
   printf '   %-32s %-10s %s\n' "$n" "${v:-n/a}" "$st"
-done <<SKILLS3
-$SKILL_NAMES
-SKILLS3
+done < "$SKILLS_TABLE"
 
 hdr "Verdict"
-if [ "$VERDICT" = "PASS" ]; then
+if [ "$VERIFIER_VERDICT" = "FAIL" ]; then
+  say "Verifier verdict  : FAIL"
+else
   say "Verifier verdict  : PASS"
+fi
+if [ "$GATES_FAILED" = "1" ]; then
+  say "Skills and routing: installed"
+  say "Gates             : NOT INSTALLED - $GATES_REASON"
+fi
+if [ "$VERDICT" = "PASS" ]; then
   say "Installation      : COMPLETE"
   exit 0
-else
-  say "Verifier verdict  : FAIL"
-  say "Failing checks    :"
-  printf '%s' "$FAILED_CHECKS" | while IFS= read -r c; do [ -n "$c" ] && say "  - $c"; done
-  say "Installation      : INCOMPLETE"
-  exit 1
 fi
+say "Failing checks    :"
+printf '%s' "$FAILED_CHECKS" | while IFS= read -r c; do [ -n "$c" ] && say "  - $c"; done
+if [ "$GATES_FAILED" = "1" ] && [ "$VERIFIER_VERDICT" != "FAIL" ]; then
+  say "Installation      : INCOMPLETE - the skills and routing were installed, but the gates are NOT in place"
+else
+  say "Installation      : INCOMPLETE"
+fi
+exit 1

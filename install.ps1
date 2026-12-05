@@ -395,6 +395,9 @@ switch ($RoutingAction) {
 # The verdict is set before the gates run so that a gate registration failure
 # is not overwritten by the verification step below.
 $Verdict = 'PASS'
+$VerifierVerdict = 'PASS'
+$GatesFailed = $false
+$GatesReason = ''
 $FailedChecks = ''
 
 if ($Gates) {
@@ -407,7 +410,8 @@ $GatesStatus = $gateResult.Status
 if ($gateResult.Backup) { $Backups.Add($gateResult.Backup) }
 if ($gateResult.Error) {
     $FailedChecks += "gates: $($gateResult.Error)`n"
-    $Verdict = 'FAIL'
+    $GatesFailed = $true
+    $GatesReason = $gateResult.Error
 }
 
 # ------------------------------------------------------------------ verify
@@ -426,7 +430,7 @@ if (Test-Path -LiteralPath $Verifier -PathType Leaf) {
     }
     Write-Say $vout.TrimEnd()
     if ($vrc -ne 0 -or $vout -match 'VERDICT:\s*FAIL') {
-        $Verdict = 'FAIL'
+        $VerifierVerdict = 'FAIL'
         $FailedChecks += "pack verifier ($VerifierRel) exited $vrc`n"
     }
 } else {
@@ -446,8 +450,13 @@ if (Test-Path -LiteralPath $Verifier -PathType Leaf) {
     $ne = Get-OccurrenceCount $text $script:MarkerEnd
     if ($nb -eq 1 -and $ne -eq 1) { Write-Say '  PASS  routing block present exactly once' }
     else { Write-Say "  FAIL  routing block markers begin=$nb end=$ne"; $builtinFail = $true }
-    if ($builtinFail) { $Verdict = 'FAIL'; $FailedChecks += "built-in checks`n" }
+    if ($builtinFail) { $VerifierVerdict = 'FAIL'; $FailedChecks += "built-in checks`n" }
 }
+
+# The overall verdict is decided once, here: a gates failure must not be
+# overwritten by a passing verifier, and a passing verifier must not hide a
+# gates failure.
+if ($GatesFailed -or $VerifierVerdict -eq 'FAIL') { $Verdict = 'FAIL' }
 
 # ----------------------------------------------------------------- receipt
 
@@ -472,14 +481,20 @@ foreach ($s in $SkillsMeta) {
 }
 
 Write-Hdr 'Verdict'
+if ($VerifierVerdict -eq 'FAIL') { Write-Say 'Verifier verdict  : FAIL' } else { Write-Say 'Verifier verdict  : PASS' }
+if ($GatesFailed) {
+    Write-Say 'Skills and routing: installed'
+    Write-Say "Gates             : NOT INSTALLED - $GatesReason"
+}
 if ($Verdict -eq 'PASS') {
-    Write-Say 'Verifier verdict  : PASS'
     Write-Say 'Installation      : COMPLETE'
     exit 0
-} else {
-    Write-Say 'Verifier verdict  : FAIL'
-    Write-Say 'Failing checks    :'
-    foreach ($c in ($FailedChecks -split "`n")) { if ($c.Trim()) { Write-Say "  - $c" } }
-    Write-Say 'Installation      : INCOMPLETE'
-    exit 1
 }
+Write-Say 'Failing checks    :'
+foreach ($c in ($FailedChecks -split "`n")) { if ($c.Trim()) { Write-Say "  - $c" } }
+if ($GatesFailed -and $VerifierVerdict -ne 'FAIL') {
+    Write-Say 'Installation      : INCOMPLETE - the skills and routing were installed, but the gates are NOT in place'
+} else {
+    Write-Say 'Installation      : INCOMPLETE'
+}
+exit 1

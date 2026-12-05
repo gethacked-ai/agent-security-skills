@@ -294,13 +294,14 @@ fi
 
 # ---- gates
 GATES_REMOVED="not requested"
+GATES_FAILED="0"
 if [ "$TARGET" != "claude" ]; then
   GATES_REMOVED="skipped - gates are implemented for Claude Code only"
   warn "Gates are implemented for Claude Code only; nothing to remove."
 elif [ ! -f "$SETTINGS_FILE" ]; then
   GATES_REMOVED="no settings file at $SETTINGS_FILE"
 else
-  gates_unregister "$SETTINGS_FILE" "$GATES_DIR" "$ROOT"
+  gates_unregister "$SETTINGS_FILE" "$GATES_DIR" "$ROOT" || GATES_FAILED="1"
 fi
 
 # ----------------------------------------------------------------- receipt
@@ -342,5 +343,9 @@ done
 [ "$found_backup" = "1" ] || say "  (none found)"
 
 hdr "Verdict"
+if [ "$GATES_FAILED" = "1" ]; then
+  say "Uninstall         : INCOMPLETE - the skills and routing were removed, but the pack's gate entries are still registered"
+  exit 1
+fi
 say "Uninstall         : COMPLETE"
 exit 0
