@@ -92,15 +92,6 @@ if (@('claude', 'agents', 'gemini', 'copilot') -notcontains $Target) {
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 if ([string]::IsNullOrEmpty($Root)) { $Root = $ScriptDir }
-$Base = (Get-Location).ProviderPath
-$HomeDir = $env:USERPROFILE
-if ([string]::IsNullOrEmpty($HomeDir)) { $HomeDir = $HOME }
-
-if (Test-Path -LiteralPath $Root -PathType Container) {
-    $Root = (Resolve-Path -LiteralPath $Root).ProviderPath
-} elseif (-not [System.IO.Path]::IsPathRooted($Root)) {
-    $Root = Join-Path $Base $Root
-}
 # The shared helpers and the check bodies live in lib/ next to this script
 # and are located relative to the script, so a freshly cloned pack works
 # without installation.
@@ -108,7 +99,25 @@ $LibDir = Join-Path $ScriptDir 'lib'
 if (-not (Test-Path -LiteralPath $LibDir -PathType Container)) {
     Stop-Run "pack library not found: $LibDir"
 }
+. (Join-Path $LibDir 'common.ps1')
 . (Join-Path $LibDir 'verify-common.ps1')
+
+# Every path the verifier resolves or prints is canonical: a POSIX path
+# stays as it is, a Windows path becomes "C:/dir" and a UNC path
+# "//server/share". One spelling means a path given in one dialect and a
+# path built from a base in another name the same place.
+$ScriptDir = ConvertTo-CanonicalPath $ScriptDir
+$Base = ConvertTo-CanonicalPath (Get-Location).ProviderPath
+$HomeDir = $env:USERPROFILE
+if ([string]::IsNullOrEmpty($HomeDir)) { $HomeDir = $HOME }
+$HomeDir = ConvertTo-CanonicalPath $HomeDir
+
+if (Test-Path -LiteralPath $Root -PathType Container) {
+    $Root = (Resolve-Path -LiteralPath $Root).ProviderPath
+} elseif (-not (Test-TargetPathAbsolute $Root)) {
+    $Root = Join-Path $Base $Root
+}
+$Root = ConvertTo-CanonicalPath $Root
 
 
 # ----------------------------------------------------------- load manifest --
@@ -151,7 +160,7 @@ if (-not [string]::IsNullOrEmpty([string]$rt.personal_skill_dir)) {
     # when the manifest writes it without a leading '~'.
     $pd = [string]$rt.personal_skill_dir
     if ($pd.StartsWith('~/') -or $pd.StartsWith('~\')) { $pd = $pd.Substring(2) }
-    $PersonalSkillDir = Join-Path $HomeDir ($pd.Replace('/', [System.IO.Path]::DirectorySeparatorChar))
+    $PersonalSkillDir = ConvertTo-CanonicalPath (Join-Path $HomeDir ($pd.Replace('/', [System.IO.Path]::DirectorySeparatorChar)))
 }
 
 if (-not [string]::IsNullOrEmpty($SkillsDirOverride)) {
@@ -168,10 +177,10 @@ if (-not [string]::IsNullOrEmpty($SettingsOverride)) {
     $SettingsFile = Resolve-TargetPath -Path $SettingsOverride -BaseDir $Base -HomeRoot $HomeDir
 } elseif ($Target -eq 'claude') {
     $SettingsFile = Join-Path $Base '.claude'
-    $SettingsFile = Join-Path $SettingsFile 'settings.json'
+    $SettingsFile = ConvertTo-CanonicalPath (Join-Path $SettingsFile 'settings.json')
     if (-not (Test-Path -LiteralPath $SettingsFile -PathType Leaf)) {
         $personalSettings = Join-Path $HomeDir '.claude'
-        $personalSettings = Join-Path $personalSettings 'settings.json'
+        $personalSettings = ConvertTo-CanonicalPath (Join-Path $personalSettings 'settings.json')
         if (Test-Path -LiteralPath $personalSettings -PathType Leaf) { $SettingsFile = $personalSettings }
     }
 } else {

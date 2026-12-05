@@ -1,6 +1,13 @@
 # Shared helpers for the pack's Windows verifier.
 #
 # Dot-sourced, never executed directly.
+#
+# The path model (absolute path detection, the canonical form a path is
+# compared and printed in) lives in lib/common.ps1 so the installer and the
+# verifier agree on one spelling of a location.
+
+$verifyCommonDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+. (Join-Path $verifyCommonDir 'common.ps1')
 
 $script:Results = New-Object System.Collections.ArrayList
 $script:Rows = New-Object System.Collections.ArrayList
@@ -19,15 +26,23 @@ function Add-Row {
     })
 }
 
+# Resolve-TargetPath - an absolute path for a target path.
+#
+# A path is absolute when it starts with "/", when it carries a Windows drive
+# letter ("C:/Users/x", "C:\Users\x") or when it is a UNC path
+# ("\\server\share"). An absolute path is used as given; a relative one is
+# joined to the base. The result is canonical, so a path given in one
+# dialect and a path built from a base in another name the same place.
 function Resolve-TargetPath {
     param([string]$Path, [string]$BaseDir, [string]$HomeRoot)
     if ([string]::IsNullOrEmpty($Path)) { return $null }
     if ($Path.StartsWith('~/') -or $Path.StartsWith('~\')) {
         $rest = $Path.Substring(2).Replace('/', [System.IO.Path]::DirectorySeparatorChar)
-        return (Join-Path $HomeRoot $rest)
+        return (ConvertTo-CanonicalPath (Join-Path $HomeRoot $rest))
     }
-    if ([System.IO.Path]::IsPathRooted($Path)) { return $Path }
-    return (Join-Path $BaseDir ($Path.Replace('/', [System.IO.Path]::DirectorySeparatorChar)))
+    $canonical = ConvertTo-CanonicalPath $Path
+    if (Test-TargetPathAbsolute $canonical) { return $canonical }
+    return (ConvertTo-CanonicalPath (Join-Path $BaseDir $canonical))
 }
 
 function Read-TextFile {

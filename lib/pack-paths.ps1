@@ -13,15 +13,20 @@ function Get-RepoRoot {
     return (Get-Location).Path
 }
 
+# Resolve-Against <base> <value> - an absolute path for a manifest path
+# value. A value that is absolute on its own is used as given; a relative
+# one is joined to the base. The result is canonical, so a path given in
+# one dialect and a path built from a base in another name the same place.
 function Resolve-Against([string]$Base, [string]$Value) {
     if ([string]::IsNullOrWhiteSpace($Value)) { return $Value }
     if ($Value.StartsWith('~')) {
         $rest = $Value.Substring(1).TrimStart('/', '\')
         if ([string]::IsNullOrWhiteSpace($rest)) { return $HomeDir }
-        return (Join-Path $HomeDir $rest)
+        return (ConvertTo-CanonicalPath (Join-Path $HomeDir $rest))
     }
-    if ([System.IO.Path]::IsPathRooted($Value)) { return [System.IO.Path]::GetFullPath($Value) }
-    return [System.IO.Path]::GetFullPath((Join-Path $Base $Value))
+    $canonical = ConvertTo-CanonicalPath $Value
+    if (Test-TargetPathAbsolute $canonical) { return $canonical }
+    return (ConvertTo-CanonicalPath (Join-Path $Base $canonical))
 }
 
 function Test-Target([string]$Name) {

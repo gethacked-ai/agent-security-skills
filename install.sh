@@ -121,7 +121,8 @@ fi
 
 if [ -z "$ROOT" ]; then ROOT="$SCRIPT_DIR"; fi
 [ -d "$ROOT" ] || die "pack root not found: $ROOT"
-ROOT=$(cd -- "$ROOT" && pwd) || die "cannot resolve pack root: $ROOT"
+ROOT=$(cd -- "$ROOT" && pwd -P) || die "cannot resolve pack root: $ROOT"
+ROOT="$(canonical_path "$ROOT")"
 
 # --uninstall delegates to the uninstaller with the same target/scope.
 if [ "$UNINSTALL" = "1" ]; then
@@ -161,16 +162,10 @@ PACK_VERSION=$(jget "$FLAT" "pack.version")
 # The gate definition and the verifier are named by the manifest when it says so.
 GATES_REL=$(jget "$FLAT" "gates.claude_hooks")
 [ -n "$GATES_REL" ] || GATES_REL="gates/claude-hooks.json"
-case "$GATES_REL" in
-  /*|[A-Za-z]:[\\/]*) GATES_JSON="$GATES_REL" ;;
-  *) GATES_JSON="$ROOT/$GATES_REL" ;;
-esac
+if pack_path_is_absolute "$GATES_REL"; then GATES_JSON="$(canonical_path "$GATES_REL")"; else GATES_JSON="$ROOT/$GATES_REL"; fi
 VERIFIER_REL=$(jget "$FLAT" "verifier.posix")
 [ -n "$VERIFIER_REL" ] || VERIFIER_REL="verify.sh"
-case "$VERIFIER_REL" in
-  /*|[A-Za-z]:[\\/]*) VERIFIER="$VERIFIER_REL" ;;
-  *) VERIFIER="$ROOT/$VERIFIER_REL" ;;
-esac
+if pack_path_is_absolute "$VERIFIER_REL"; then VERIFIER="$(canonical_path "$VERIFIER_REL")"; else VERIFIER="$ROOT/$VERIFIER_REL"; fi
 
 # ----------------------------------------------------------- target resolve
 
@@ -190,10 +185,7 @@ resolve_scope_paths
 
 ROUTING_FILE=$(route_field "$TARGET" file)
 [ -n "$ROUTING_FILE" ] || die "manifest has no routing.$TARGET.file"
-case "$ROUTING_FILE" in
-  /*|[A-Za-z]:[\\/]*) ROUTING_TEMPLATE="$ROUTING_FILE" ;;
-  *) ROUTING_TEMPLATE="$ROOT/$ROUTING_FILE" ;;
-esac
+if pack_path_is_absolute "$ROUTING_FILE"; then ROUTING_TEMPLATE="$(canonical_path "$ROUTING_FILE")"; else ROUTING_TEMPLATE="$ROOT/$ROUTING_FILE"; fi
 [ -f "$ROUTING_TEMPLATE" ] || die "routing template not found: $ROUTING_TEMPLATE"
 
 # ----------------------------------------------------------------- the plan

@@ -110,6 +110,7 @@ you know that is what you want.
 if ([string]::IsNullOrWhiteSpace($Root)) { $Root = $ScriptDir }
 if (-not (Test-Path -LiteralPath $Root -PathType Container)) { Stop-WithError "pack root not found: $Root" }
 $Root = (Resolve-Path -LiteralPath $Root).Path
+$Root = ConvertTo-CanonicalPath $Root
 
 if ($Uninstall) {
     $uninstaller = Join-Path $ScriptDir 'uninstall.ps1'
@@ -132,8 +133,9 @@ if ($Uninstall) {
 if ($env:HOME) { $HomeDir = $env:HOME }
 elseif ($env:USERPROFILE) { $HomeDir = $env:USERPROFILE }
 else { $HomeDir = [Environment]::GetFolderPath('UserProfile') }
+$HomeDir = ConvertTo-CanonicalPath $HomeDir
 
-$RepoRoot = Get-RepoRoot
+$RepoRoot = ConvertTo-CanonicalPath (Get-RepoRoot)
 
 $ManifestPath = Join-Path $Root 'manifest.json'
 if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) {
@@ -207,7 +209,7 @@ if ($Scope -eq 'personal') { $SettingsBase = $HomeDir } else { $SettingsBase = $
 $SettingsFile = Get-RouteField $Target 'personal_settings_file'
 if (-not $SettingsFile) { $SettingsFile = Get-RouteField $Target 'settings_file' }
 if ($SettingsFile) { $SettingsFile = Resolve-Against $SettingsBase $SettingsFile }
-else { $SettingsFile = Join-Path $SettingsBase '.claude/settings.json' }
+else { $SettingsFile = ConvertTo-CanonicalPath (Join-Path $SettingsBase '.claude/settings.json') }
 
 $RoutingRel = Get-RouteField $Target 'file'
 if (-not $RoutingRel) { Stop-WithError "manifest has no routing.$Target.file" }

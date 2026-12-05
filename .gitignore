@@ -2,3 +2,7 @@ __pycache__/
 *.pyc
 .venv/
 .DS_Store
+
+# Installed skill directories, in case the installer is run inside a clone.
+.agents/
+.claude/

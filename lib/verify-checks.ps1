@@ -78,7 +78,14 @@ if (-not (Test-Path -LiteralPath $skillsRoot -PathType Container)) {
             if ($trimmed -match '^[A-Za-z][A-Za-z0-9+.\-]*:') { continue }
             $nRel++
             if (-not (Test-RelativeLink -SourcePath $f.FullName -Target $t -PackRoot $Root)) {
-                $shown = $f.FullName.Substring($Root.Length).TrimStart('\', '/')
+                # The root and the file name may be spelled differently, so
+                # they are compared in their canonical form.
+                $canonicalRoot = ConvertTo-CanonicalPath $Root
+                $shown = ConvertTo-CanonicalPath $f.FullName
+                if ($shown.StartsWith($canonicalRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $shown = $shown.Substring($canonicalRoot.Length)
+                }
+                $shown = $shown.TrimStart('\', '/')
                 Add-Row -Id 2 -Status 'FAIL' -Detail ("$shown : link does not resolve -> $t")
                 $broken++
             }
@@ -139,15 +146,26 @@ if ($routingProps.Count -eq 0) {
 if (-not (Test-Path -LiteralPath $InstructionFile -PathType Leaf)) {
     Add-Result -Id 4 -Status 'SKIP' -Name 'INSTALLED SKILLS' -Summary "no instruction file at $InstructionFile - nothing installed for $Target"
 } else {
+    # The directories that count as installed: the one the verifier was
+    # pointed at (--skills-dir), the manifest's project directory and the
+    # manifest's personal directory. Two of them may name the same place, so
+    # they are compared by their key and listed once.
+    $cands = @()
+    foreach ($d in @($SkillsDir, $ProjectSkillDir, $PersonalSkillDir)) {
+        if ([string]::IsNullOrEmpty($d)) { continue }
+        $k = Get-PathComparisonKey $d
+        if (-not ($cands | Where-Object { (Get-PathComparisonKey $_) -eq $k })) { $cands += $d }
+    }
+    $where = ($cands -join ', ')
     $missing = 0
     foreach ($s in $skills) {
         $name = [string]$s.name
-        $inPersonal = $false
-        $inProject = $false
-        if ($PersonalSkillDir -and (Test-Path -LiteralPath (Join-Path (Join-Path $PersonalSkillDir $name) 'SKILL.md') -PathType Leaf)) { $inPersonal = $true }
-        if ($ProjectSkillDir -and (Test-Path -LiteralPath (Join-Path (Join-Path $ProjectSkillDir $name) 'SKILL.md') -PathType Leaf)) { $inProject = $true }
-        if (-not $inPersonal -and -not $inProject) {
-            Add-Row -Id 4 -Status 'FAIL' -Detail "$name : no SKILL.md in $PersonalSkillDir or $ProjectSkillDir"
+        $found = $false
+        foreach ($d in $cands) {
+            if (Test-Path -LiteralPath "$d/$name/SKILL.md" -PathType Leaf) { $found = $true; break }
+        }
+        if (-not $found) {
+            Add-Row -Id 4 -Status 'FAIL' -Detail "$name : no SKILL.md in $where"
             $missing++
         }
     }
@@ -185,15 +203,23 @@ if (-not (Test-Path -LiteralPath $InstructionFile -PathType Leaf)) {
 # DISCOVERY SMOKE TEST
 
 if (-not (Test-Path -LiteralPath $SkillsDir -PathType Container)) {
-    Add-Row -Id 6 -Status 'FAIL' -Detail "no skills directory at $SkillsDir"
-    Add-Result -Id 6 -Status 'FAIL' -Name 'DISCOVERY SMOKE TEST' -Summary "no skills directory at $SkillsDir"
+    if (-not (Test-Path -LiteralPath $InstructionFile -PathType Leaf)) {
+        # Nothing is installed for this target: the directory is missing
+        # because the pack was never installed here, not because an install
+        # is broken. That is the same "nothing installed for this target"
+        # case the other checks report as SKIP.
+        Add-Result -Id 6 -Status 'SKIP' -Name 'DISCOVERY SMOKE TEST' -Summary "no skills directory at $SkillsDir - nothing installed for $Target"
+    } else {
+        Add-Row -Id 6 -Status 'FAIL' -Detail "no skills directory at $SkillsDir"
+        Add-Result -Id 6 -Status 'FAIL' -Name 'DISCOVERY SMOKE TEST' -Summary "no skills directory at $SkillsDir"
+    }
 } else {
     $dirNames = @(Get-ChildItem -LiteralPath $SkillsDir -Directory | Select-Object -ExpandProperty Name)
     $missing = 0
     foreach ($s in $skills) {
         $name = [string]$s.name
-        $dirPath = Join-Path $SkillsDir $name
-        $skillFile = Join-Path $dirPath 'SKILL.md'
+        $dirPath = "$SkillsDir/$name"
+        $skillFile = "$dirPath/SKILL.md"
         if (-not (Test-Path -LiteralPath $dirPath -PathType Container)) {
             Add-Row -Id 6 -Status 'FAIL' -Detail "missing skill directory $dirPath"
             $missing++

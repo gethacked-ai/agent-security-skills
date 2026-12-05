@@ -104,14 +104,13 @@ esac
 # verifier writes nothing outside its temporary directory.
 if [ -d "$ROOT" ]; then
   ROOT="$(cd -- "$ROOT" && pwd -P)" || die_run "--root '$ROOT' is not a directory"
-else
-  case "$ROOT" in
-    /*) ;;
-    *) ROOT="$PWD/$ROOT" ;;
-  esac
+elif ! pack_path_is_absolute "$ROOT"; then
+  ROOT="$PWD/$ROOT"
 fi
-BASE="$(pwd -P)"            # the install target: project paths resolve here
+ROOT="$(canonical_path "$ROOT")"
+BASE="$(canonical_path "$(pwd -P)")"   # the install target: project paths resolve here
 HOME_DIR="${HOME:-}"
+if [ -n "$HOME_DIR" ]; then HOME_DIR="$(canonical_path "$HOME_DIR")"; fi
 
 # ------------------------------------------------------------- workspace ---
 
@@ -152,7 +151,7 @@ if [ -n "$INSTRUCTION_OVERRIDE" ]; then
 else
   INSTRUCTION_FILE="$(abspath "${RT_INSTR:-}" "$BASE")"
   if [ ! -f "$INSTRUCTION_FILE" ] && [ -n "${RT_PERSONAL_INSTR:-}" ] && [ -n "$HOME_DIR" ]; then
-    personal_candidate="$HOME_DIR/${RT_PERSONAL_INSTR#\~/}"
+    personal_candidate="$(canonical_path "$HOME_DIR/${RT_PERSONAL_INSTR#\~/}")"
     if [ -f "$personal_candidate" ]; then INSTRUCTION_FILE="$personal_candidate"; fi
   fi
 fi
@@ -160,7 +159,7 @@ fi
 PROJECT_SKILL_DIR="$(abspath "${RT_SKILLDIR:-}" "$BASE")"
 PERSONAL_SKILL_DIR=""
 if [ -n "${RT_PERSONAL_SKILLDIR:-}" ] && [ -n "$HOME_DIR" ]; then
-  PERSONAL_SKILL_DIR="$HOME_DIR/$RT_PERSONAL_SKILLDIR"
+  PERSONAL_SKILL_DIR="$(canonical_path "$HOME_DIR/$RT_PERSONAL_SKILLDIR")"
 fi
 
 if [ -n "$SKILLS_DIR_OVERRIDE" ]; then

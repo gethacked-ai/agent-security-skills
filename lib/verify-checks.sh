@@ -162,15 +162,34 @@ check_installed_skills() {
     res_add "$cid" SKIP "$cname" "no instruction file at $INSTRUCTION_FILE - nothing installed for $TARGET"
     return 0
   fi
-  local missing=0 i name p s
+  # The directories that count as installed: the one the verifier was
+  # pointed at (--skills-dir), the manifest's project directory and the
+  # manifest's personal directory. Two of them may name the same place, so
+  # they are compared by their key and listed once.
+  local -a cands=()
+  local d k j dup where=""
+  for d in "$SKILLS_DIR" "$PROJECT_SKILL_DIR" "$PERSONAL_SKILL_DIR"; do
+    [ -n "$d" ] || continue
+    k="$(pack_path_key "$d")"
+    dup=0
+    for j in ${cands[@]+"${cands[@]}"}; do
+      if [ "$(pack_path_key "$j")" = "$k" ]; then dup=1; break; fi
+    done
+    if [ "$dup" -eq 0 ]; then
+      cands+=("$d")
+      where="${where:+$where, }$d"
+    fi
+  done
+  local missing=0 i name found
   i=0
   while [ "$i" -lt "$SKILL_COUNT" ]; do
     eval "name=\${SKILL_${i}_NAME}"
-    p=""; s=""
-    if [ -n "$PERSONAL_SKILL_DIR" ] && [ -f "$PERSONAL_SKILL_DIR/$name/SKILL.md" ]; then p="personal"; fi
-    if [ -f "$PROJECT_SKILL_DIR/$name/SKILL.md" ]; then s="project"; fi
-    if [ -z "$p" ] && [ -z "$s" ]; then
-      row_add "$cid" FAIL "$name: no SKILL.md in $PERSONAL_SKILL_DIR or $PROJECT_SKILL_DIR"
+    found=""
+    for d in ${cands[@]+"${cands[@]}"}; do
+      if [ -f "$d/$name/SKILL.md" ]; then found="$d"; break; fi
+    done
+    if [ -z "$found" ]; then
+      row_add "$cid" FAIL "$name: no SKILL.md in $where"
       missing=$((missing + 1))
     fi
     i=$((i + 1))
@@ -217,6 +236,14 @@ check_routing_merged() {
 check_discovery() {
   local cid=6 cname="DISCOVERY SMOKE TEST"
   if [ ! -d "$SKILLS_DIR" ]; then
+    if [ ! -f "$INSTRUCTION_FILE" ]; then
+      # Nothing is installed for this target: the directory is missing
+      # because the pack was never installed here, not because an install
+      # is broken. That is the same "nothing installed for this target"
+      # case the other checks report as SKIP.
+      res_add "$cid" SKIP "$cname" "no skills directory at $SKILLS_DIR - nothing installed for $TARGET"
+      return 0
+    fi
     row_add "$cid" FAIL "no skills directory at $SKILLS_DIR"
     res_add "$cid" FAIL "$cname" "no skills directory at $SKILLS_DIR"
     return 0
