@@ -92,7 +92,7 @@ Run once DNS points at the host:
 certbot --nginx -d <domain> -d www.<domain> --non-interactive --agree-tos -m <email>
 ```
 
-**Never run the certificate client in its nginx mode without naming the domain.** With no domain argument it targets every server block on the host and can rewrite another application's vhost.
+**Never run the certificate client in its nginx mode without naming the domain.** Without `-d` it is interactive: it collects every `server_name`, alias and reverse-DNS name in the host's nginx configuration and offers all of them for selection onto a single certificate, so it can issue a certificate covering the wrong hosts. Non-interactively it refuses and asks for the domain to be named. Always pass `-d <domain>` explicitly, and give each certificate only the names it must cover.
 
 Verify after issuance:
 

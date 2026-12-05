@@ -144,7 +144,7 @@ Entry: the process is running and answering on loopback; the domain is confirmed
 
 One configuration file per domain, an explicit `server_name` on every block, a catch-all default server that refuses unknown hosts, TLS 1.2 or newer with a modern cipher set, HSTS, OCSP stapling where available, and no server version in the response headers. Run the configuration syntax test before every reload.
 
-Never in this phase: run the certificate client without naming the domain — a bare invocation targets every server block on the host and can rewrite another application's vhost. Never overwrite another application's configuration, and never remove a shared default site without confirming what it serves.
+Never in this phase: run the certificate client without naming the domain — a bare invocation offers every name in the host's nginx configuration for selection onto one certificate, so it can cover the wrong hosts. Never overwrite another application's configuration, and never remove a shared default site without confirming what it serves.
 
 Details and the external probe matrix: [references/nginx-tls.md](references/nginx-tls.md).
 
@@ -152,7 +152,7 @@ Details and the external probe matrix: [references/nginx-tls.md](references/ngin
 
 Entry: the domain resolves to this host and the ingress serves it.
 
-Configure the mail stack, sign outbound mail, publish the DNS records. SPF ends in a hard fail once the sending sources are known; DKIM signs with the correct selector and mode; DMARC starts in reporting-only mode with an aggregate reporting address and a percentage that ramps over time; reverse DNS matches the sending hostname.
+Configure the mail stack, sign outbound mail, publish the DNS records. SPF ends in a hard fail once the sending sources are known; DKIM signs with the correct selector and mode; DMARC starts in reporting-only mode with an aggregate reporting address, then stages the enforcement through `p` and `pct`; reverse DNS matches the sending hostname.
 
 One address has one reverse-DNS record, so on a host running several applications, mail sending is a host-level decision, not a per-application one.
 
@@ -180,8 +180,8 @@ find /srv /opt -name '.env*' -not -name '*.example' -perm /o+r
 find /srv /opt \( -name '*.json' -o -name '*.yml' -o -name '*.yaml' \) \
   -exec grep -lE 'api[_-]?key|secret|token|BEGIN [A-Z ]*PRIVATE KEY' {} \; 2>/dev/null
 
-# Publicly bound sockets — every application port must be loopback
-ss -tlnp | grep -E '0\.0\.0\.0:'
+# Wildcard-bound sockets — the ingress may hold these; every application port must be loopback
+ss -tlnp | grep -E '(0\.0\.0\.0|\[::\]|\*):[^ *]'
 
 # Running services and containers
 systemctl list-units --type=service --state=running --no-pager
@@ -243,9 +243,9 @@ Configuration, renewal, and the external probe matrix: [references/nginx-tls.md]
 
 ## Mail and DNS
 
-- SPF ends in a hard fail (`-all`), not a soft fail, once the sending sources are known. While unsure, keep the soft fail and run DMARC in reporting-only mode at a low percentage, then flip both.
+- SPF ends in a hard fail (`-all`), not a soft fail, once the sending sources are known. While unsure, keep the soft fail and run DMARC in reporting-only mode, then flip both.
 - DKIM signs with OpenDKIM using the correct selector and mode `v` — sign only when the From domain matches. A mode that signs everything also signs forged mail.
-- DMARC starts in reporting-only mode, carries a `rua` aggregate reporting address, and a `pct` percentage that ramps from low to full while reports are reviewed.
+- DMARC starts in reporting-only mode with a `rua` aggregate reporting address, then stages the enforcement: `p=quarantine; pct=10`, then `pct=100`, then `p=reject`. `pct` limits enforcement, not reporting — it never reduces the reports received, and it does nothing while `p=none`.
 - Reverse DNS (PTR) matches the sending hostname. One address has one PTR, so on a shared host the sending hostname is a host-level decision.
 - Record types: MX routes mail, TXT carries SPF, DKIM, DMARC and provider verification tokens, CNAME aliases one name to another.
 - TTL governs propagation, not the provider's "saved" confirmation. Only a query against a public recursive resolver shows the record as the world sees it.

@@ -74,20 +74,33 @@ v=spf1 include:<smart-host> ~all     # before: soft fail
 v=spf1 include:<smart-host> -all     # after: hard fail
 ```
 
-**If you are unsure, run them in parallel rather than guessing.** Keep the soft fail while DMARC runs in reporting-only mode at a low percentage, read the aggregate reports for a week, then flip the SPF qualifier and raise the DMARC percentage to full.
+**If you are unsure, run them in parallel rather than guessing.** Keep the soft fail while DMARC runs in reporting-only mode, read the aggregate reports for a week, then flip the SPF qualifier and move DMARC to its first enforcement stage.
 
-## 3. DMARC — stage before enforcing
+## 3. DMARC — stage the enforcement
 
 The record is a TXT record at `_dmarc.<domain>`:
 
 ```
-v=DMARC1; p=none; rua=mailto:<reports-address>; ruf=mailto:<forensics-address>; pct=10; adkim=s; aspf=s
+v=DMARC1; p=none; rua=mailto:<reports-address>; ruf=mailto:<forensics-address>; adkim=s; aspf=s
 ```
 
-- `p=none` — reporting only. `p=quarantine` then `p=reject` are the enforcement stages, in that order, each after the reports have been reviewed.
+- `p=none` — reporting only, no action taken on failing mail. `p=quarantine` then `p=reject` are the enforcement stages, in that order, each after the reports have been reviewed.
 - `rua=` — aggregate reports. Always present.
 - `ruf=` — forensic per-message failure reports. Optional but recommended; without it there is no per-message signal.
-- `pct=` — the percentage of mail the policy applies to. Start low, ramp to 100.
+- `pct=` — the percentage of messages the policy is applied to. It limits enforcement, not reporting.
+
+**`pct` does not reduce report volume.** It is the share of mail the policy is *enforced* on, so it has no effect at all while `p=none` requests no action, and it never reduces the reports received: a receiver reports every failing message regardless of `pct`. Reporting is governed by the `rua` and `ruf` addresses, and the DMARC policy is not applied to the DMARC-generated reports themselves (RFC 7489 §6.3, §6.6.4).
+
+Stage the enforcement in this order, leaving the reporting addresses in place throughout:
+
+```
+p=none                      # collect only
+p=quarantine; pct=10        # enforce on a tenth of the failing mail
+p=quarantine; pct=100       # enforce on all of it
+p=reject                    # reject
+```
+
+Messages outside the `pct` sample are not subject to the policy: a `quarantine` policy excluded from the sample gets ordinary local classification, and a `reject` policy excluded from the sample is treated as `quarantine` (RFC 7489 §6.6.4). That is what makes a staged rollout safe to run.
 
 ## 4. Reverse DNS (PTR) — the biggest deliverability lever
 

@@ -131,7 +131,7 @@ run "OPEN PORTS (flag wildcard binds for application ports)" "
 "
 ```
 
-The ingress proxy should hold the only public ports. Any application socket bound to a wildcard address bypasses TLS, HSTS, and every ingress rule.
+The ingress proxy should hold the only public ports. Any application socket bound to a wildcard address — IPv4 `0.0.0.0`, IPv6 `[::]`, or the dual-stack `*` — bypasses TLS, HSTS, and every ingress rule.
 
 ### 4d. Services and patch level
 
@@ -151,7 +151,7 @@ run "PENDING PACKAGE UPDATES" "apt list --upgradable 2>/dev/null | wc -l"
 run "RUNNING CONTAINERS" "docker ps --format '{{.Names}}: {{.Status}}: {{.Ports}}'"
 run "CONTAINER NAMES (must be unique across projects)" "docker ps -a --format '{{.Names}}'"
 run "PUBLISHED PORTS ON A WILDCARD BIND (must be empty)" "
-  docker ps --format '{{.Ports}}' | grep -E '0\.0\.0\.0:'
+  docker ps --format '{{.Ports}}' | grep -E '0\.0\.0\.0:|\[::\]:'
 "
 ```
 
@@ -171,7 +171,7 @@ find /srv /opt -name '.env*' -not -name '*.example' -exec chmod 600 {} \;
 ss -tlnp | grep -E '<app-port>'
 ```
 
-The output must show the loopback address, not the wildcard address. Then restart the service and re-check.
+The output must show the loopback address, not a wildcard address. Then restart the service and re-check.
 
 **Permissive sudo entry:** read what the rule does before changing it, edit the drop-in rather than the main file, and validate the syntax:
 
@@ -261,8 +261,8 @@ The same ordering applies in CI: build, package, ship, extract, re-assert modes,
 | Passwordless sudo for a privileged account | Silent privilege escalation on any foothold | §4b |
 | Application bound to a wildcard address | Bypasses the ingress, TLS, HSTS, and every ingress rule | §4c |
 | Rate limiter trusting a forwarded client header | Attacker-controlled bypass of the limit | §2 |
-| Unescaped user-supplied markup in a rendered page | Cross-site scripting | §2 |
-| Build configured to ignore type errors | Latent type bugs reach production | §2 |
+| Server-side fetch of a user-supplied URL | The server is made to call an address of the caller's choosing | §2 |
+| Secret as an environment fallback | The secret ships inside the built artifact | §2 |
 | Missing HSTS | Downgrade to plain HTTP | [nginx-tls.md](nginx-tls.md) |
 | Server version in the response header | Narrows the attacker's choice of exploit | [nginx-tls.md](nginx-tls.md) |
 | TLS older than 1.2 accepted | Known protocol attacks | [nginx-tls.md](nginx-tls.md) |
