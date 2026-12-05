@@ -1,0 +1,26 @@
+# Normalize to LF in the repository and in the working tree.
+* text=auto eol=lf
+
+# Shell scripts MUST stay LF: a CRLF line ending makes bash fail with
+# "bad interpreter: /usr/bin/env bash^M".
+*.sh text eol=lf
+*.bash text eol=lf
+
+# PowerShell is happy either way, but keep it consistent.
+*.ps1 text eol=lf
+
+# Windows scripts that are launched through cmd.exe need CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.woff binary
+*.woff2 binary

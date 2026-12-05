@@ -1,0 +1,138 @@
+{
+  "pack": {
+    "name": "agent-security-skills",
+    "version": "1.0.0",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2026 LegendBuilder",
+    "homepage": "https://github.com/gethacked-ai/agent-security-skills",
+    "description": "Defensive security skills for coding agents, plus the routing, gates and installer that make them apply automatically."
+  },
+  "skills": [
+    {
+      "name": "ai-security",
+      "version": "4.0.1",
+      "description": "Secure LLM applications, RAG, agents, MCP, connectors and model-driven tools. Address prompt injection, excessive agency, cross-tenant retrieval and unsafe actions.",
+      "source": "bundle",
+      "dir": "skills/ai-security"
+    },
+    {
+      "name": "code-standards",
+      "version": "1.0",
+      "description": "Use when writing, reviewing or refactoring code, and when deciding whether a change is finished — enforces the house rules for clean, secure, reviewable code (file and function size, comment discipline, naming, dependency restraint, no dead code) and the verification discipline required when an AI agent produces the code.",
+      "source": "local",
+      "dir": "skills/code-standards"
+    },
+    {
+      "name": "cryptography",
+      "version": "4.0.1",
+      "description": "Implement or review encryption, AEAD, password hashing, signatures, key derivation, TLS trust, certificates, randomness, KMS/HSM and key management. For PQC migration use the PQC skill.",
+      "source": "bundle",
+      "dir": "skills/cryptography"
+    },
+    {
+      "name": "post-quantum-cryptography",
+      "version": "4.0.1",
+      "description": "Assess or migrate quantum-vulnerable cryptography: PQC, ML-KEM, ML-DSA, SLH-DSA, hybrid TLS, crypto agility, and quantum-resistant key establishment or signatures.",
+      "source": "bundle",
+      "dir": "skills/post-quantum-cryptography"
+    },
+    {
+      "name": "secure-deployment",
+      "version": "1.0",
+      "description": "Use when deploying an application to a server or container host, hardening or auditing a Linux host, configuring TLS and ingress, the outbound mail stack, DNS records, or responding to a security incident on a running system. Carries the phase-ordered deploy workflow and the pre-deploy and post-deploy verification checks.",
+      "source": "local",
+      "dir": "skills/secure-deployment"
+    },
+    {
+      "name": "security-engineering",
+      "version": "4.0.1",
+      "description": "Implement or repair application and infrastructure security controls: authentication, authorization, tenant isolation, sessions, input handling, and security-sensitive configuration.",
+      "source": "bundle",
+      "dir": "skills/security-engineering"
+    },
+    {
+      "name": "security-fix-cycle",
+      "version": "1.0",
+      "description": "Use when a ranked list of confirmed security findings exists and must be fixed and shipped. Applies fixes one at a time on the current branch, one fix per commit with a regression test in the same commit, verifying the project's check command and full test suite after every commit, then folding the pattern into prevention.",
+      "source": "local",
+      "dir": "skills/security-fix-cycle"
+    },
+    {
+      "name": "security-review",
+      "version": "4.0.1",
+      "description": "Review code, pull requests, configurations or releases for security vulnerabilities. Verify scanner findings, assess risk, and recommend fixes without editing unless requested.",
+      "source": "bundle",
+      "dir": "skills/security-review"
+    },
+    {
+      "name": "software-supply-chain-security",
+      "version": "4.0.1",
+      "description": "Secure dependencies, CVE and advisory triage, lockfiles, CI/CD, build isolation, SBOMs, artifact signing, provenance and release verification. Selects vulnerability-intelligence sources, triages dependencies and advisories against them, names the threat classes in scope (typosquatting, dependency confusion, install hooks, CI cache poisoning), and decides hardening and verification steps for third-party actions, build inputs and released artifacts.",
+      "source": "bundle",
+      "dir": "skills/software-supply-chain-security"
+    },
+    {
+      "name": "tdd",
+      "version": "1.0",
+      "description": "Use when adding a feature, fixing a bug, or changing existing behaviour. Defines acceptance criteria and a user-visible receipt, forces a failing test before any implementation, writes the minimum code to pass, runs the full suite, then refactors only while green. Includes the bug-fix variant and per-language test naming conventions.",
+      "source": "local",
+      "dir": "skills/tdd"
+    },
+    {
+      "name": "threat-modeling",
+      "version": "4.0.1",
+      "description": "Threat model software, architecture, features or trust-boundary changes. Identify assets, data flows, attacker capabilities, security invariants, abuse cases and mitigations.",
+      "source": "bundle",
+      "dir": "skills/threat-modeling"
+    }
+  ],
+  "routing": {
+    "claude": {
+      "file": "routing/claude.md",
+      "instruction_file": "CLAUDE.md",
+      "skill_dir": ".claude/skills",
+      "personal_skill_dir": ".claude/skills",
+      "personal_instruction_file": "~/.claude/CLAUDE.md"
+    },
+    "agents": {
+      "file": "routing/agents.md",
+      "instruction_file": "AGENTS.md",
+      "skill_dir": ".agents/skills",
+      "personal_skill_dir": null,
+      "personal_instruction_file": null
+    },
+    "gemini": {
+      "file": "routing/gemini.md",
+      "instruction_file": "GEMINI.md",
+      "skill_dir": ".gemini/skills",
+      "personal_skill_dir": null,
+      "personal_instruction_file": null
+    },
+    "copilot": {
+      "file": "routing/copilot.md",
+      "instruction_file": ".github/copilot-instructions.md",
+      "skill_dir": ".github/skills",
+      "personal_skill_dir": null,
+      "personal_instruction_file": null
+    }
+  },
+  "gates": {
+    "claude_hooks": "gates/claude-hooks.json",
+    "events": [
+      "Stop",
+      "PreToolUse"
+    ],
+    "requires": "claude-code >= 2.1",
+    "optional": true
+  },
+  "installers": {
+    "posix": "install.sh",
+    "windows": "install.ps1",
+    "uninstall_posix": "uninstall.sh",
+    "uninstall_windows": "uninstall.ps1"
+  },
+  "verifier": {
+    "posix": "verify.sh",
+    "windows": "verify.ps1"
+  }
+}

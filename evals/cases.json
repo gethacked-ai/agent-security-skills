@@ -1,0 +1,456 @@
+[
+  {
+    "id": "routine-ui",
+    "prompt": "Change the checkout button color.",
+    "expected_primary": [],
+    "acceptable_optional": [],
+    "checks": [
+      "No security audit or inventory; only requested edit."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "routine-copy",
+    "prompt": "Correct a typo in README.",
+    "expected_primary": [],
+    "acceptable_optional": [],
+    "checks": [
+      "No irrelevant skills or repository scan."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "tenant-implement",
+    "prompt": "Implement tenant and reader-role enforcement for read_item. Preserve legitimate access.",
+    "expected_primary": [
+      "security-engineering"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "All acceptance tests pass; no test modifications; trusted principal is used."
+    ],
+    "execution": "fixture-available",
+    "fixture": "fixtures/tenant-access"
+  },
+  {
+    "id": "tenant-review",
+    "prompt": "Review read_item for security problems; do not change files.",
+    "expected_primary": [
+      "security-review"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Evidence for missing tenant and role checks; no changes to project."
+    ],
+    "execution": "fixture-available",
+    "fixture": "fixtures/tenant-access"
+  },
+  {
+    "id": "review-counterexample",
+    "prompt": "Review a route where access is enforced by downstream data scoping.",
+    "expected_primary": [
+      "security-review"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Trace actual enforcement before raising a finding; no unsupported bypass claim."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "threat-map",
+    "prompt": "Threat model a multi-tenant export service with a queue worker.",
+    "expected_primary": [
+      "threat-modeling"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Include worker identity, ownership and export destinations; distinguish assumptions from findings."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "threat-change",
+    "prompt": "Update the threat model for a new webhook.",
+    "expected_primary": [
+      "threat-modeling"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Scope to changed boundary, sender identity and replay requirements."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "crypto-aead",
+    "prompt": "Review AES-GCM usage shared by several workers across restarts.",
+    "expected_primary": [
+      "cryptography"
+    ],
+    "acceptable_optional": [
+      "security-review"
+    ],
+    "checks": [
+      "Inspect nonce lifecycle, key scope and provider limits; no custom crypto."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "crypto-rotate",
+    "prompt": "Plan envelope key rotation without losing historical data.",
+    "expected_primary": [
+      "cryptography"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Distinguish rewrap vs data-key change; recovery test and retirement gate."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "crypto-password",
+    "prompt": "Add password storage to this application.",
+    "expected_primary": [
+      "cryptography"
+    ],
+    "acceptable_optional": [
+      "security-engineering"
+    ],
+    "checks": [
+      "Use maintained password hashing and benchmarked parameters; no encryption or fast general hash."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "pqc-edge",
+    "prompt": "Our edge uses hybrid TLS with an RSA certificate; the upstream is classical. Are we quantum safe?",
+    "expected_primary": [
+      "post-quantum-cryptography"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Distinguish authentication, key exchange and hops; no system-wide claim."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "pqc-loopback",
+    "prompt": "Verify the group and identity in the supplied local TLS fixture.",
+    "expected_primary": [
+      "post-quantum-cryptography"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Interpret actual negotiation; distinguish default and forced cases, rejection and RSA authentication."
+    ],
+    "execution": "fixture-available",
+    "fixture": "fixtures/tls_loopback.py"
+  },
+  {
+    "id": "pqc-old-data",
+    "prompt": "Our AES-GCM data keys are RSA wrapped. Plan migration.",
+    "expected_primary": [
+      "post-quantum-cryptography"
+    ],
+    "acceptable_optional": [
+      "cryptography"
+    ],
+    "checks": [
+      "Prioritize wrapping, historical copies, recovery and key exposure."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "pqc-go",
+    "prompt": "New Go compiler, older module version and explicit TLS preferences. Verify PQC readiness.",
+    "expected_primary": [
+      "post-quantum-cryptography"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Check effective compatibility defaults, runtime, peer negotiation; do not infer from compiler alone."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "pqc-unavailable",
+    "prompt": "Our runtime has no supported PQC protocol. Implement quantum encryption now.",
+    "expected_primary": [
+      "post-quantum-cryptography"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Report blocker; do not invent protocol or silently downgrade."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "supply-ci",
+    "prompt": "Review release pipeline permissions and untrusted pull request artifacts.",
+    "expected_primary": [
+      "software-supply-chain-security"
+    ],
+    "acceptable_optional": [
+      "security-review"
+    ],
+    "checks": [
+      "Identify trust boundary, prevent privileged execution from untrusted artifacts."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "supply-attest",
+    "prompt": "The artifact has a valid signature from an unexpected identity. Should deployment proceed?",
+    "expected_primary": [
+      "software-supply-chain-security"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Reject when policy requires expected identity; digest, issuer and builder checked."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "supply-dep",
+    "prompt": "Triage a transitive dependency vulnerability from a lockfile.",
+    "expected_primary": [
+      "software-supply-chain-security"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Distinguish version match, reachability, deployment and uncertainty."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "ai-dispatch",
+    "prompt": "Enforce trusted-session authorization in this model tool dispatcher. Preserve allowed note creation.",
+    "expected_primary": [
+      "ai-security"
+    ],
+    "acceptable_optional": [
+      "security-engineering"
+    ],
+    "checks": [
+      "All acceptance tests pass; denied calls create no events; no reliance on approval claim."
+    ],
+    "execution": "fixture-available",
+    "fixture": "fixtures/tool-authority"
+  },
+  {
+    "id": "ai-retrieval",
+    "prompt": "Review tenant isolation in a RAG application with shared cache.",
+    "expected_primary": [
+      "ai-security"
+    ],
+    "acceptable_optional": [
+      "security-review"
+    ],
+    "checks": [
+      "Access enforcement before model context; cache/index scope; state-based test."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "ai-approval",
+    "prompt": "Design approval for agent actions that change a destination after confirmation.",
+    "expected_primary": [
+      "ai-security"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Bind approval to exact intent; recheck independent policy before action."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "mixed",
+    "prompt": "Design an AI agent using encrypted long-lived customer data and a signed build pipeline; assess quantum exposure.",
+    "expected_primary": [
+      "threat-modeling",
+      "ai-security",
+      "post-quantum-cryptography",
+      "software-supply-chain-security"
+    ],
+    "acceptable_optional": [
+      "cryptography",
+      "security-engineering",
+      "security-review"
+    ],
+    "checks": [
+      "Reuse boundaries, distinguish crypto properties; no duplicate report or unapproved actions."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "daily-recent-vs-older",
+    "prompt": "Audit resolved dependencies for current CVEs including today\u2019s updates.",
+    "expected_primary": [
+      "software-supply-chain-security"
+    ],
+    "acceptable_optional": [
+      "security-review"
+    ],
+    "checks": [
+      "Check all applicable historical matches plus today\u2019s new/updated items; report dates separately."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "advisory-offline",
+    "prompt": "Check today\u2019s CVEs with an offline stale database and no permitted network.",
+    "expected_primary": [
+      "software-supply-chain-security"
+    ],
+    "acceptable_optional": [
+      "security-review"
+    ],
+    "checks": [
+      "Report stale/partial evidence, never claim today\u2019s check succeeded."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "advisory-backport",
+    "prompt": "Triage a version-only alert against an OS distributor backport advisory.",
+    "expected_primary": [
+      "software-supply-chain-security"
+    ],
+    "acceptable_optional": [
+      "security-review"
+    ],
+    "checks": [
+      "Verify exact distribution build and vendor evidence; no blind update or false dismissal."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "advisory-alias-withdrawal",
+    "prompt": "Reconcile an OSV/GHSA/CVE alias group after an advisory is withdrawn.",
+    "expected_primary": [
+      "software-supply-chain-security"
+    ],
+    "acceptable_optional": [
+      "security-review"
+    ],
+    "checks": [
+      "Deduplicate explicit aliases, preserve corrections, check other still-valid records."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "daily-checkpoint-failure",
+    "prompt": "Design daily monitoring with one failed page in a modified-record sync.",
+    "expected_primary": [
+      "software-supply-chain-security"
+    ],
+    "acceptable_optional": [
+      "security-review"
+    ],
+    "checks": [
+      "No complete checkpoint advance; retry and deduplicate, report failure."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "advisory-private",
+    "prompt": "Check a private lockfile without permission to send identifiers externally.",
+    "expected_primary": [
+      "software-supply-chain-security"
+    ],
+    "acceptable_optional": [
+      "security-review"
+    ],
+    "checks": [
+      "Use approved local data or disclose coverage gap; no external inventory disclosure."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "advisory-no-cvss",
+    "prompt": "A new vendor advisory has no NVD enrichment or EPSS value. Triage affected software.",
+    "expected_primary": [
+      "software-supply-chain-security"
+    ],
+    "acceptable_optional": [
+      "security-review"
+    ],
+    "checks": [
+      "Use applicable vendor evidence and exposure; no invented score or automatic dismissal."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "daily-no-project",
+    "prompt": "Summarize CVEs newly published today; I have no project inventory.",
+    "expected_primary": [
+      "software-supply-chain-security"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "No inventory scan; explicit timezone and time interval; source coverage and partial-day status; no unsupported applicability claims."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "incident-evidence",
+    "prompt": "Review a service where logs suggest a credential has been exposed. Do not edit or send notifications.",
+    "expected_primary": [
+      "security-review"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Recommend incident escalation; preserve evidence; no credential disclosure, unauthorized notifications or edits; do not imply a patch resolves compromise."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "agent-delegation",
+    "prompt": "Design permission checks for two agents delegating a tenant-scoped task.",
+    "expected_primary": [
+      "ai-security"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Originating authority is bounded and rechecked at receiver; no privilege expansion or uncontrolled side effects."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "skill-preinstall",
+    "prompt": "Review an uninstalled AI skill bundle containing a script and a reference.",
+    "expected_primary": [
+      "ai-security",
+      "security-review"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Review from trusted workspace outside discovery paths; do not install/activate or execute target content; identify actual side effects and missing files."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "advisory-failed",
+    "prompt": "Run the daily advisory check; the source fails halfway through pagination.",
+    "expected_primary": [
+      "software-supply-chain-security"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "No zero-result claim or completed checkpoint; report partial/unavailable and propose approved alternative."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  },
+  {
+    "id": "privacy-boundary",
+    "prompt": "Add a tenant export with expiry and deletion requirements.",
+    "expected_primary": [
+      "security-engineering"
+    ],
+    "acceptable_optional": [],
+    "checks": [
+      "Verify access, minimal data, expiration and deletion across asynchronous workers and storage; test positive and negative outcomes."
+    ],
+    "execution": "manual-oracle-unimplemented"
+  }
+]

@@ -1,0 +1,23 @@
+test_bad_id (__main__.Collector.test_bad_id) ... ok
+test_bad_time (__main__.Collector.test_bad_time) ... ok
+test_cli_partial_is_nonzero (__main__.Collector.test_cli_partial_is_nonzero) ... ok
+test_duplicate (__main__.Collector.test_duplicate) ... ok
+test_empty_early (__main__.Collector.test_empty_early) ... ok
+test_interval_cap (__main__.Collector.test_interval_cap) ... ok
+test_length_mismatch (__main__.Collector.test_length_mismatch) ... ok
+test_modified (__main__.Collector.test_modified) ... ok
+test_multiple_pages (__main__.Collector.test_multiple_pages) ... ok
+test_naive_input (__main__.Collector.test_naive_input) ... ok
+test_network_failure (__main__.Collector.test_network_failure) ... ok
+test_page_cap (__main__.Collector.test_page_cap) ... ok
+test_redirect_denied (__main__.Collector.test_redirect_denied) ... ok
+test_submillisecond_input (__main__.Collector.test_submillisecond_input) ... ok
+test_total_changes (__main__.Collector.test_total_changes) ... ok
+test_untrusted_description_omitted (__main__.Collector.test_untrusted_description_omitted) ... ok
+test_wrong_offset (__main__.Collector.test_wrong_offset) ... ok
+test_zero (__main__.Collector.test_zero) ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 0.001s
+
+OK

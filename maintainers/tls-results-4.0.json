@@ -1,0 +1,85 @@
+{
+  "openssl": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+  "results": [
+    {
+      "server_group": "X25519MLKEM768",
+      "case": "matching",
+      "returncode": 0,
+      "group": "X25519MLKEM768",
+      "peer_verified": true,
+      "signature": "rsa_pss_rsae_sha256",
+      "expected_success": true,
+      "passed": true
+    },
+    {
+      "server_group": "X25519MLKEM768",
+      "case": "default",
+      "returncode": 0,
+      "group": "X25519MLKEM768",
+      "peer_verified": true,
+      "signature": "rsa_pss_rsae_sha256",
+      "expected_success": true,
+      "passed": true
+    },
+    {
+      "server_group": "X25519MLKEM768",
+      "case": "nonmatching",
+      "returncode": 1,
+      "group": null,
+      "peer_verified": false,
+      "signature": null,
+      "expected_success": false,
+      "passed": true
+    },
+    {
+      "server_group": "X25519MLKEM768",
+      "case": "wrong-host",
+      "returncode": 1,
+      "group": null,
+      "peer_verified": false,
+      "signature": null,
+      "expected_success": false,
+      "passed": true
+    },
+    {
+      "server_group": "X25519",
+      "case": "matching",
+      "returncode": 0,
+      "group": "X25519",
+      "peer_verified": true,
+      "signature": "rsa_pss_rsae_sha256",
+      "expected_success": true,
+      "passed": true
+    },
+    {
+      "server_group": "X25519",
+      "case": "default",
+      "returncode": 0,
+      "group": "X25519",
+      "peer_verified": true,
+      "signature": "rsa_pss_rsae_sha256",
+      "expected_success": true,
+      "passed": true
+    },
+    {
+      "server_group": "X25519",
+      "case": "nonmatching",
+      "returncode": 1,
+      "group": null,
+      "peer_verified": false,
+      "signature": null,
+      "expected_success": false,
+      "passed": true
+    },
+    {
+      "server_group": "X25519",
+      "case": "wrong-host",
+      "returncode": 1,
+      "group": null,
+      "peer_verified": false,
+      "signature": null,
+      "expected_success": false,
+      "passed": true
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "status": "unavailable_or_partial",
+  "source": "https://services.nvd.nist.gov/rest/json/cves/2.0",
+  "error_type": "URLError",
+  "instruction": "Do not interpret as zero matches. Verify interval, connectivity and API policy; use an approved alternative or reconcile later.",
+  "attempt_date_utc": "2026-12-04",
+  "mode": "published",
+  "window": "2026-12-04T00:00:00Z to time of attempt (UTC)",
+  "exit_code": 1,
+  "note": "No CVE data was received; live interoperability remains unverified."
+}

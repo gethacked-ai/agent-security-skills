@@ -1,0 +1,55 @@
+{
+  "skills": [
+    {
+      "skill": "ai-security",
+      "description_chars": 164,
+      "lines": 58,
+      "words": 779,
+      "references": 0
+    },
+    {
+      "skill": "cryptography",
+      "description_chars": 185,
+      "lines": 49,
+      "words": 526,
+      "references": 1
+    },
+    {
+      "skill": "post-quantum-cryptography",
+      "description_chars": 163,
+      "lines": 69,
+      "words": 921,
+      "references": 4
+    },
+    {
+      "skill": "security-engineering",
+      "description_chars": 182,
+      "lines": 50,
+      "words": 783,
+      "references": 0
+    },
+    {
+      "skill": "security-review",
+      "description_chars": 176,
+      "lines": 45,
+      "words": 685,
+      "references": 0
+    },
+    {
+      "skill": "software-supply-chain-security",
+      "description_chars": 166,
+      "lines": 49,
+      "words": 587,
+      "references": 2
+    },
+    {
+      "skill": "threat-modeling",
+      "description_chars": 174,
+      "lines": 47,
+      "words": 555,
+      "references": 0
+    }
+  ],
+  "case_count": 35,
+  "status": "local structural checks passed"
+}
