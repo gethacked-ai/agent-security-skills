@@ -13,11 +13,11 @@ You have a **ranked list of confirmed findings**: each with `file:line`, a sever
 ## Rules that do not bend
 
 1. **Audit agents are read-only.** They report; they never modify code. A finding without `file:line` and evidence is not a finding.
-2. **One fix at a time, on the current branch.** Never fix in parallel worktrees — parallel fixes on overlapping files conflict, and the conflict resolution silently reverts an earlier fix.
+2. **One fix at a time, on the current branch.** Each fix is committed to the working branch — no fix branch, no merge. Never fix in parallel worktrees: parallel fixes on overlapping files conflict, and the conflict resolution silently reverts an earlier fix. A linear history keeps each fix bisectable and revertible with a single `git revert`.
 3. **One fix per commit.** "Fix 15 security issues" is unreviewable and unrevertable.
 4. **Every fix ships with a regression test in the same commit.** The test fails before the fix and passes after.
 5. **Verify after every commit.** Run the project's check command and its full test suite; proceed only if both pass.
-6. **Never resolve a merge conflict with `--theirs` on security-critical files.** Resolve it by hand, understanding both sides.
+6. **Never resolve a conflict with `--theirs` on security-critical files.** Resolve it by hand, understanding both sides.
 7. **Full suite before push.**
 8. **Stop and investigate** if a later audit finds a regression from an earlier fix.
 
@@ -56,7 +56,7 @@ Each agent audits only its area, reports `file:line` + severity + description, a
 
 ## Phase 3: Consolidate (single agent)
 
-One agent merges all findings into a single prioritized list. This is the entry condition for the fix cycle:
+One agent combines all findings into a single prioritized list. This is the entry condition for the fix cycle:
 
 ```markdown
 ## CRITICAL (fix first, may block others)
@@ -76,23 +76,22 @@ One agent merges all findings into a single prioritized list. This is the entry 
 8. [file:line] Weak TLS configuration warning
 ```
 
-## Phase 4: Fix (sequential, one at a time)
+## Phase 4: Fix (sequential, one at a time, on the current branch)
 
 ```
 Loop:
   1. Pick the highest-severity unfixed finding
-  2. Create a fix branch from the current branch
-  3. Write the failing regression test for that finding
-  4. Implement ONLY that fix (no refactoring, no "while I'm here" changes)
-  5. Run the project's check command
-  6. Run the project's full test command
-  7. Commit: "Fix [severity] in [file]: [short description]" + the regression test
-  8. Merge into the main branch
-  9. Verify CI passes
- 10. Go to step 1
+  2. Write the failing regression test for that finding
+  3. Implement ONLY that fix (no refactoring, no "while I'm here" changes)
+  4. Run the project's check command
+  5. Run the project's full test command
+  6. Commit: "Fix [severity] in [file]: [short description]" + the regression test
+  7. Push the branch — only after the full suite passes
+  8. Verify CI passes on the branch
+  9. Go to step 1
 ```
 
-**Why sequential?** No merge conflicts. Each fix is independently verifiable. Regressions are caught immediately. No hidden interactions between fixes.
+**Why sequential, on the current branch?** No fix branch and no merge to unwind. Parallel fixes on overlapping files conflict, and the conflict resolution silently reverts an earlier fix. A linear history keeps every fix one commit — independently verifiable, bisectable, and reverted with a single `git revert`.
 
 ## Phase 5: Regression prevention (after all fixes)
 
@@ -100,7 +99,7 @@ Loop:
 [ ] 1. Run the project's full test command
 [ ] 2. Run the project's lint command (zero warnings)
 [ ] 3. Run the project's dependency-audit command
-[ ] 4. Verify CI passes on the main branch
+[ ] 4. Verify CI passes on the branch
 [ ] 5. Document the new bug count — it should be lower
 [ ] 6. Update pre-commit hooks if new patterns emerged
 ```
@@ -116,9 +115,10 @@ Anything learned goes into prevention:
 
 ```bash
 # Example: if SQL interpolation was found, add a guard to the pre-commit hook.
-# The pattern, not the one instance — the grep is for the dangerous shape.
-if grep -rE '(query|execute)\(.*(format!|f"|%s|\+)' --include='*.rs' . | grep -qi sql; then
-    echo "WARNING: possible SQL interpolation detected"
+# Scans the tracked Rust, Python, JS and TS sources for a query/execute/exec call whose
+# argument is interpolated. A heuristic: it catches the obvious shapes, not a proof of safety.
+if git grep -nE '(query|execute|exec)[A-Za-z_]*[[:space:]]*\([^)]*(\+|format!|\.format\(|f"|`|\$\{|%[sd])' -- '*.rs' '*.py' '*.js' '*.ts'; then
+    echo "WARNING: interpolated query call - possible SQL injection"
     exit 1
 fi
 ```
@@ -127,7 +127,8 @@ fi
 
 | Anti-pattern | Why it fails |
 |---|---|
-| **Parallel worktree fixes** | Creates merge conflicts that silently revert previous fixes |
+| **Parallel fixes in separate worktrees** | Conflicts on overlapping files silently revert an earlier fix |
+| **A fix branch per finding** | Merging brings conflicts and history churn; a linear branch reverts with one `git revert` |
 | **Batch commits** ("Fix 15 security issues") | Unreviewable, unrevertable, no per-fix regression test |
 | **Audit + fix in the same agent** | Conflict of interest, partial fixes |
 | **Skipping verification** | Introduces regressions nobody catches until the next audit |
@@ -138,7 +139,7 @@ fi
 | Principle | Why |
 |---|---|
 | Audit agents read-only | Prevents conflicting changes |
-| Fix sequentially | No merge conflicts, verifiable |
+| Fix sequentially on the current branch | Linear history — each fix is bisectable and revertible |
 | One fix per commit | Bisectable, reversible |
 | Verify after each fix | Catch regressions immediately |
 | Document prevention | The next audit starts from a cleaner baseline |
