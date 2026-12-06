@@ -14,7 +14,7 @@ For review or daily news, do not edit the project. Apply only the relevant branc
 
 ## Workflow
 
-For a general daily CVE request without a project, skip inventory discovery and read [vulnerability-intelligence.md](references/vulnerability-intelligence.md) directly; do not assume project applicability.
+For a general daily CVE request without a project, skip inventory discovery and read [vulnerability-intelligence.md](../skills/software-supply-chain-security/references/vulnerability-intelligence.md) directly; do not assume project applicability.
 
 1. Identify the ecosystem, package manager, resolved lockfiles, registries, build context, CI triggers, runner trust, artifact destination and consuming policy. Inspect existing tooling before suggesting new dependencies. Distinguish source, build, test and deployed dependencies; account for transitive packages, base images, plugins and generated artifacts when in scope.
 2. For dependency triage, establish the exact affected package/version, source/advisory, affected configuration and deployed reachability where evidence permits.
@@ -23,7 +23,7 @@ For a general daily CVE request without a project, skip inventory discovery and 
    Verify the resolved registry/namespace and package origin, integrity, publisher changes and executable install hooks where relevant. A package without a CVE may still be malicious.
    Name the threat class in scope: typosquatting (lookalike or misspelled name), dependency confusion (a public registry serving a private or internal package name), or a lifecycle install hook that executes code at install time — npm `preinstall`/`install`/`postinstall`, PyPI PEP 517 build backends — before any review of the installed artifact.
    Avoid indiscriminate upgrades, scanner suppressions and lockfile deletion.
-   For dependency audits, security release gates, changed dependencies or requests for current CVEs, follow [vulnerability-intelligence.md](references/vulnerability-intelligence.md).
+   For dependency audits, security release gates, changed dependencies or requests for current CVEs, follow [vulnerability-intelligence.md](../skills/software-supply-chain-security/references/vulnerability-intelligence.md).
    Check existing scanner results and data freshness first; use approved tools and do not send private package data externally without permission.
 3. For CI/build work, map untrusted contribution data and artifacts to execution and privileged jobs.
    Separate untrusted code execution from release credentials and trusted caches.
@@ -34,7 +34,7 @@ For a general daily CVE request without a project, skip inventory discovery and 
    Assess CI cache poisoning: cache scope (what an untrusted job may write and what a privileged job restores), cache keys and restore order, and whether secrets can persist in cached files or be restored into a job that exposes them.
 4. For artifact trust, verify the artifact digest, expected signer/key or identity and issuer, trusted builder, source revision, build parameters and policy-relevant provenance.
    Derive expectations from trusted policy, not from the artifact's own claims.
-   Use [verification.md](references/verification.md) when working on attestations or CI hardening.
+   Use [verification.md](../skills/software-supply-chain-security/references/verification.md) when working on attestations or CI hardening.
    Do not substitute signature presence, SBOM generation or a self-declared SLSA level for verification.
 5. Implement only requested changes, preserving build behavior. Run isolated tests with synthetic tokens and local artifacts; test rejection of wrong artifact, wrong identity, missing provenance or untrusted execution as applicable. Do not publish, modify live release permissions, or rotate credentials without approval.
 

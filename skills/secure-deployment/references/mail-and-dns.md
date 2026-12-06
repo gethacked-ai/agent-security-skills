@@ -10,16 +10,17 @@ Related: [nginx-tls.md](nginx-tls.md) (TLS), [pre-deploy-checks.md](pre-deploy-c
 
 The mail stack exists so an application can send mail. A transfer agent relays outbound to a smart host; a DKIM signer signs what it sends; a brute-force jail blocks repeated authentication failures.
 
-### 1a. DKIM signer mode must be `v`, not `sv`
+### 1a. DKIM signer mode — signing must stay enabled
 
-```bash
-sed -i 's/^Mode sv$/Mode v/' /etc/opendkim.conf
-systemctl restart opendkim
-```
+`Mode` selects what the signer is capable of, not what it signs. The only legal values are `s` (signer) and `v` (verifier); the default is `sv`, and the shipped configuration file leaves `Mode` commented out, so `sv` applies. Any other character is a hard configuration error (`opendkim.conf(5)`, `Mode`). One exception to the default: in test mode the default is `v` alone, so a signer exercised in test mode signs nothing until `Mode` is set explicitly.
 
-`v` signs only when the From domain matches. `s` signs everything, `sv` does both. A mode that signs every message signs forged mail with your key.
+**`Mode v` on a sending host stops outbound DKIM signing.** In verifier-only mode a signing request is accepted unsigned, so outbound mail goes out with no signature, fails DMARC alignment, and is trivially spoofable. A sending host runs `Mode s`, or the default `sv`.
+
+Scope signing to your own domains with `KeyTable`/`SigningTable`, or with `Domain`/`KeyFile`/`Selector` — never with `Mode`. There is no selective-signing behaviour in `Mode`: a signer in `s` mode signs every message it handles, so a signer that signs everything also signs forged mail with your key.
 
 The public key is published as a TXT record at the selector name — commonly `default._domainkey.<domain>` — and must match the private key and the selector configured in the signer.
+
+Verify on real outbound mail, not from the config alone: send one message to a mailbox you control and read the received headers. They must carry `DKIM-Signature:` with `d=` set to the domain you send for. No `DKIM-Signature` header means the host is not signing, whatever the `Mode` line says.
 
 ### 1b. Brute-force jail for SSH
 
@@ -58,12 +59,21 @@ run "DKIM PRIVATE KEY PERMISSIONS (must be 600, owner the signer user)" "
   ls -la /etc/dkimkeys/ 2>/dev/null
 "
 run "BRUTE-FORCE JAILS" "fail2ban-client status"
-run "DKIM SIGNER MODE (must be v)" "grep ^Mode /etc/opendkim.conf"
+run "DKIM SIGNER MODE (signing must be enabled: s or sv, never v alone)" "
+  m=\$(grep -E '^[[:space:]]*Mode[[:space:]]' /etc/opendkim.conf | awk '{print \$2}')
+  if [ -z \"\$m\" ]; then echo 'Mode not set - default sv applies (sign and verify)'
+  elif echo \"\$m\" | grep -q 's'; then echo \"Mode=\$m - signing enabled\"
+  else echo \"Mode=\$m - SIGNING DISABLED: outbound mail will not be signed\"; fi
+"
 ```
+
+The mode line alone does not prove signing works: an absent or commented `Mode` line means the default `sv` applies, and a host that emits no signature still passes this check. Confirm a real outbound message carries a `DKIM-Signature:` header before calling signing verified.
 
 `restricted_recipients` limits **who you may send to**, even with valid authentication credentials. It is the backstop against a compromised account using your relay for spam.
 
 ## 2. SPF — soft fail to hard fail
+
+SPF is specified by RFC 7208 (April 2014), which remains current — it is not obsoleted, and is updated by RFC 7372, RFC 8553 and RFC 8616. As of December 2026 it carries 12 open errata (2 verified, 10 reported), the newest reported 2025-10-10.
 
 A soft fail (`~all`) tells receivers the mail is not authorised but lets them accept it anyway. A hard fail (`-all`) tells them to reject it. Move to a hard fail only once the sending sources are known and the smart host is confirmed to be the only sender.
 
@@ -74,9 +84,13 @@ v=spf1 include:<smart-host> ~all     # before: soft fail
 v=spf1 include:<smart-host> -all     # after: hard fail
 ```
 
-**If you are unsure, run them in parallel rather than guessing.** Keep the soft fail while DMARC runs in reporting-only mode, read the aggregate reports for a week, then flip the SPF qualifier and move DMARC to its first enforcement stage.
+**Why `-all` is the end state.** A record that ends in `-all` is what lets a receiver make a definitive negative authorization determination; without it "no definitive determination of authorization can be made" (RFC 7208 §2.1). A soft fail is deliberately weaker — it says the publishing domain has not committed to a stronger policy, and receivers "SHOULD NOT reject the message based solely on this result" (§8.5). So `~all` is the monitoring period, and `-all` is where you stay.
+
+**If you are unsure, run them in parallel rather than guessing.** Keep the soft fail while DMARC runs in reporting-only mode, read the aggregate reports for a week, then flip the SPF qualifier and move DMARC to its first enforcement stage. Changing an SPF record needs a transition period in which the old policy stays valid until all legitimate mail has been checked (§2.1).
 
 ## 3. DMARC — stage the enforcement
+
+The current specification is RFC 9989 (Standards Track, May 2026), which obsoletes RFC 7489 and RFC 9091. Reporting was split out of it: aggregate reporting is RFC 9990 and failure reporting is RFC 9991. Anything below citing RFC 7489 for tag semantics is stale.
 
 The record is a TXT record at `_dmarc.<domain>`:
 
@@ -85,22 +99,30 @@ v=DMARC1; p=none; rua=mailto:<reports-address>; ruf=mailto:<forensics-address>; 
 ```
 
 - `p=none` — reporting only, no action taken on failing mail. `p=quarantine` then `p=reject` are the enforcement stages, in that order, each after the reports have been reviewed.
-- `rua=` — aggregate reports. Always present.
-- `ruf=` — forensic per-message failure reports. Optional but recommended; without it there is no per-message signal.
-- `pct=` — the percentage of messages the policy is applied to. It limits enforcement, not reporting.
+- `rua=` — aggregate reports (RFC 9990). Always present.
+- `ruf=` — forensic per-message failure reports (RFC 9991). Optional but recommended; without it there is no per-message signal.
+- `t=` — policy test mode. `t=y` asks the receiver to apply the policy one level below the one declared; `t=n` (the default) applies it as written (RFC 9989 §4.7).
 
-**`pct` does not reduce report volume.** It is the share of mail the policy is *enforced* on, so it has no effect at all while `p=none` requests no action, and it never reduces the reports received: a receiver reports every failing message regardless of `pct`. Reporting is governed by the `rua` and `ruf` addresses, and the DMARC policy is not applied to the DMARC-generated reports themselves (RFC 7489 §6.3, §6.6.4).
+### 3a. Stage the enforcement
 
-Stage the enforcement in this order, leaving the reporting addresses in place throughout:
+Leave the reporting addresses in place throughout:
 
 ```
-p=none                      # collect only
-p=quarantine; pct=10        # enforce on a tenth of the failing mail
-p=quarantine; pct=100       # enforce on all of it
-p=reject                    # reject
+p=none                # collect only
+p=quarantine; t=y     # quarantine one level down - treated as none
+p=quarantine; t=n     # quarantine as written
+p=reject              # reject
 ```
 
-Messages outside the `pct` sample are not subject to the policy: a `quarantine` policy excluded from the sample gets ordinary local classification, and a `reject` policy excluded from the sample is treated as `quarantine` (RFC 7489 §6.6.4). That is what makes a staged rollout safe to run.
+RFC 9989 Appendix B.2.5 gives this as the canonical rollout: publish `p=quarantine` with `t=y`, then move to `p=reject` and remove `t=y`.
+
+**What `t=y` does, and does not do.** It lowers the policy by one level — `p=quarantine` is applied as `none`, `p=reject` as `quarantine` — so the domain is still discovering what its legitimate mail looks like without the receivers acting on it yet. It does not reduce report volume: the tag "does not affect the generation of DMARC reports" (RFC 9989 §4.7), and it has no effect at all on a `p=none` policy. Report volume is governed by the `rua` and `ruf` addresses, not by the enforcement stage.
+
+### 3b. `pct` is gone — a staged rollout on `pct` enforces at full strength
+
+`pct` was removed from the specification. RFC 9989 Appendix A.6 records why: operational experience showed it "was usually not accurately applied, unless the value specified was either 0 or 100", and the `pct=0` case that some intermediaries used to rewrite the From header became the `t` tag instead. The tag registry lists `pct` as **historic** — "deprecated and not expected to be in use in any current implementation" (RFC 9989 §9.3) — and receivers ignore unknown tags.
+
+**The hazard:** a record still carrying `pct` is now enforced at full strength, because the tag is ignored. `p=quarantine; pct=10` quarantines every failing message, not a tenth of them, and `p=reject; pct=10` rejects every failing message. A rollout that looks gradual enforces from the first publish. Remove `pct` from every record and use `t=y` for a gradual step.
 
 ## 4. Reverse DNS (PTR) — the biggest deliverability lever
 

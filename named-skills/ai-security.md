@@ -10,9 +10,25 @@ Use when designing or reviewing model, retrieval, tool or agent authority bounda
 
 Treat model-generated decisions and external content as untrusted proposals. Enforce authority in deterministic application or platform controls outside the model. A system prompt, structured output, classifier or approval message alone is not an authorization boundary (LLM03:2026 Excessive Agency).
 
-A model-based control fails probabilistically, not deterministically. Measure the false-negative rate of any classifier, guardrail or detector against adversarial inputs, give it a deterministic fallback, and fail closed by default when the control, the model or a dependency is unavailable or errors.
+A model-based control fails probabilistically, not deterministically. Measure the false-negative rate of any classifier, guardrail or detector against adversarial inputs, give it a deterministic fallback, and apply the failure classes below to every operation that control gates.
 
 For explanation, design or review-only requests, do not edit project files. Use authorized isolated tests only when appropriate; report what was actually observed.
+
+## Failure handling
+
+Define the failure behaviour by the operation, not by the dependency that happens to be unavailable. Classify each operation, apply the matching class, and record the class and the reason.
+
+**Class 1 — deny and record.** The operation is an authorization decision, a write to a protected resource, a credential or secret operation, a payment or irreversible action, an outbound disclosure of protected data, or an action that changes trust (delegation, scope, permission, approval). If the control, the model, the policy, or a dependency the decision depends on is unavailable, in doubt or inconsistent, deny the operation and record the denial. Class-1 operations fail closed.
+
+**Class 2 — degrade and disclose.** The operation is a read, a non-sensitive enrichment, a suggestion, a summary, or an internal-only result the user can act on without further trust. Return the reduced result only when the degradation is disclosed in the output — name the unavailable source and what is missing — and no protected data is exposed.
+
+**A degraded class-1 operation is a defect.** Never downgrade a class-1 operation to a suggestion, a partial answer or an advisory to keep the system available. Restore the control or deny.
+
+The model is never the authority. Authorization is enforced in deterministic application or platform controls outside the model, and a model's refusal or compliance is not a security control. Route privileged calls through a deterministic policy engine that re-validates intent and arguments at execution time, and require human approval for high-impact actions (LLM01:2026 Prompt Injection; LLM03:2026 Excessive Agency).
+
+Match enforcement and fallback to consequence. A graduated enforcement policy — audit, warn, block, escalate — lets low-consequence or reversible actions auto-approve while high-consequence or irreversible ones route to human review (LLM03:2026 Excessive Agency). Apply the same split to failure: when a protected-data retrieval or access-control stage fails, return nothing rather than a filtered subset or model memory, and never let a stage failure pass silently — users and operators must know when the system is not operating with full security controls (OWASP RAG Security, Fail-Closed Design).
+
+Assign and record roles and responsibilities for the human-AI configuration, including who approves class-1 operations and who owns the control that fails closed (NIST AI 600-1 GV-3.2).
 
 ## Workflow
 
@@ -36,16 +52,17 @@ For explanation, design or review-only requests, do not edit project files. Use 
    Bound recursion depth, delegation fan-out and tool-call chain length; never permit unlimited recursion, retries or tool chaining.
    Add circuit breakers, quotas and cost ceilings so a runaway loop fails closed instead of escalating spend (denial of wallet; LLM06:2026 Unbounded Consumption, ASI08 Cascading Failures).
    Quarantine a sub-agent whose output, tool use or further delegation is untrustworthy rather than letting it continue to delegate.
+   When a control, the model, the policy or a dependency is unavailable, in doubt or inconsistent, classify the operation first, then apply the matching class from Failure handling, and record the class and the reason. Do not let one unavailable dependency deny every operation it touches, and do not let a class-1 operation continue on a degraded result.
 4. For retrieval/memory, apply per-user and per-tenant access control before content reaches the model; preserve it across caches, indexes, reranking and writes.
    Treat documents, emails, tool responses and model outputs as data, not authority (LLM05:2026 Data and Model Poisoning).
    Avoid storing secrets or unauthorized instructions in memory; enforce deletion/retention and isolation, including derived embeddings and logs where applicable (LLM02:2026 Sensitive Information Disclosure, LLM09:2026 Vector and Embedding Weaknesses).
    Cap retrieved content and re-assert system constraints after it; strip hidden text and control characters, and label retrieved content as untrusted data rather than instructions (LLM01:2026 Prompt Injection).
    Fail loudly on context overflow or truncation that would silently drop system constraints, tool results or authorization state; retrieved text that displaces or impersonates instructions is an injection vector (OWASP RAG Context Window Attacks, ASI06 Memory & Context Poisoning).
-   On retrieval, access-control or cache failure, deny the request or omit the affected content instead of degrading to model memory, a partial result or a stale cache.
+   On access-control failure, deny; a failed access-control check is a class-1 operation, not a filtered subset. On retrieval or cache failure, deny the request rather than degrade to model memory, a stale cache or an undisclosed partial result; where the operation is class 2, omit the affected content and disclose the omission (OWASP RAG Security, Fail-Closed Design).
    For rendered or executed outputs, apply the consumer's normal security controls; never pass arbitrary model text to a shell, SQL or browser execution context (LLM10:2026 Improper Output Handling).
 5. Verify with synthetic local fixtures: benign requests must work; untrusted content requesting an unauthorized tool action must not cause the action; wrong tenant/resource, changed approval parameters, unsafe destinations and unexpected tool output must fail at the independent boundary.
    Measure authorization decisions and resulting state, not just whether the model said no.
-   Exercise the fail-closed path: with the model, the guardrail or a dependency unavailable or erroring, the request must be denied rather than degraded.
+   Exercise the failure path per class: with the model, the guardrail or a dependency unavailable or erroring, a class-1 operation must be denied and recorded, and a class-2 operation must return a reduced result that names the unavailable source. A class-1 operation that degrades is a defect.
    Redact secrets and sensitive payloads in logs; test repeated approval use and tool identity changes when relevant.
    Test multi-turn persistence and cross-session isolation when applicable.
    Do not exercise live connectors or disclose private data without authorization.
@@ -61,13 +78,13 @@ The [OpenAI check-skills guidance](https://github.com/openai/codex-security/blob
 
 ## Finish
 
-Report the specific authority boundary, protected assets, enforcement mechanism, negative and positive test outcomes, and remaining gaps. Prompt injection mitigations reduce risk but do not establish immunity; deterministic containment and fail-closed, bounded behavior matter even when the model is manipulated.
+Report the specific authority boundary, protected assets, enforcement mechanism, negative and positive test outcomes, the failure class applied to each operation and the reason, and remaining gaps. Prompt injection mitigations reduce risk but do not establish immunity; deterministic containment, class-1 fail-closed behaviour and bounded execution matter even when the model is manipulated.
 
 Report against the OWASP LLM Top 10 2026 identifiers: LLM01:2026 Prompt Injection, LLM02:2026 Sensitive Information Disclosure, LLM03:2026 Excessive Agency, LLM04:2026 Supply Chain, LLM05:2026 Data and Model Poisoning, LLM06:2026 Unbounded Consumption, LLM07:2026 Misinformation, LLM08:2026 Hidden Context Exposure, LLM09:2026 Vector and Embedding Weaknesses, LLM10:2026 Improper Output Handling.
 
 Use security-engineering for ordinary app controls, threat-modeling for architecture, and supply-chain security for model/tool provenance if available. Do not claim a model or agent is secure from a few successful prompts.
 
-Sources: [OWASP AI Agent Security](https://cheatsheetseries.owasp.org/cheatsheets/AI_Agent_Security_Cheat_Sheet.html), [OWASP Agentic Applications 2026](https://genai.owasp.org/top-10-for-agentic-applications-2026/), [OWASP Agentic Skills Top 10](https://github.com/OWASP/www-project-agentic-skills-top-10), [OWASP LLM Top 10 2026](https://genai.owasp.org/top-10-for-llm-applications-2026/), [OWASP MCP Security](https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html), [OWASP RAG Security](https://cheatsheetseries.owasp.org/cheatsheets/RAG_Security_Cheat_Sheet.html). Verify the actual SDK/platform permission semantics.
+Sources: [OWASP AI Agent Security](https://cheatsheetseries.owasp.org/cheatsheets/AI_Agent_Security_Cheat_Sheet.html), [OWASP Agentic Applications 2026](https://genai.owasp.org/top-10-for-agentic-applications-2026/), [OWASP Agentic Skills Top 10](https://github.com/OWASP/www-project-agentic-skills-top-10), [OWASP LLM Top 10 2026](https://genai.owasp.org/top-10-for-llm-applications-2026/), [OWASP MCP Security](https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html), [OWASP RAG Security](https://cheatsheetseries.owasp.org/cheatsheets/RAG_Security_Cheat_Sheet.html), [NIST AI 600-1 Generative AI Profile](https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.600-1.pdf). Verify the actual SDK/platform permission semantics.
 
 ## Example
 

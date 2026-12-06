@@ -18,7 +18,7 @@
     {
       "name": "code-standards",
       "version": "1.0",
-      "description": "Use when writing, reviewing or refactoring code, and when deciding whether a change is finished — enforces the house rules for clean, secure, reviewable code (file and function size, comment discipline, naming, dependency restraint, no dead code) and the verification discipline required when an AI agent produces the code.",
+      "description": "Use when writing, reviewing or refactoring code, and when judging whether a change is finished. Applies portable engineering principles — correctness, security, maintainability, compatibility, scope control and evidence-based verification — and defers house-style rules (file size, comment shape, duplication, commit conventions) to the project's own policy profile.",
       "source": "local",
       "dir": "skills/code-standards"
     },
@@ -53,7 +53,7 @@
     {
       "name": "security-fix-cycle",
       "version": "1.0",
-      "description": "Use when a ranked list of confirmed security findings exists and must be fixed and shipped. Applies fixes one at a time on the current branch, one fix per commit with a regression test in the same commit, verifying the project's check command and full test suite after every commit, then folding the pattern into prevention.",
+      "description": "Use when a ranked list of confirmed security findings exists and must be fixed and shipped. Applies one coherent, independently verifiable remediation per commit following the project's own git workflow, verifies the project's check command and full test suite after every commit, publishes only with explicit authorisation, and proposes class-level prevention separately.",
       "source": "local",
       "dir": "skills/security-fix-cycle"
     },
@@ -74,7 +74,7 @@
     {
       "name": "tdd",
       "version": "1.0",
-      "description": "Use when adding a feature, fixing a bug, or changing existing behaviour. Defines acceptance criteria and a user-visible receipt, forces a failing test before any implementation, writes the minimum code to pass, runs the full suite, then refactors only while green. Includes the bug-fix variant and per-language test naming conventions.",
+      "description": "Use when adding a feature, fixing a bug, or changing existing behaviour. Defines acceptance criteria and a user-visible receipt, forces a failing test before any implementation, writes the minimum code to pass, verifies by risk and reports coverage, then refactors only while green. Includes the bug-fix variant, per-language test naming conventions and the local-commit rule.",
       "source": "local",
       "dir": "skills/tdd"
     },

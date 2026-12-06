@@ -5,26 +5,28 @@
 #
 # Safety contract:
 #   * the only paths ever written are the resolved skills directory, the
-#     resolved instruction file, the settings file (only with -Gates) and the
-#     timestamped backups next to them;
+#     resolved instruction file, the settings file (only with -Gates), the
+#     receipt state root and a private temporary directory;
 #   * no package is installed, no network connection is opened, no build or
 #     test command of the host project is run, no git remote is touched;
 #   * the user's own instruction bytes are never rewritten - only the region
-#     between the pack markers is replaced.
+#     between the pack markers is replaced;
+#   * a skill the pack does not own is never overwritten: every destination
+#     is classified before anything is written, and a destination the receipt
+#     does not prove the pack owns is refused.
+#
+# The installer keeps an installation receipt - the proof of what the pack
+# owns - in <state-root>/receipts/. The state root is the parent of the
+# resolved skills directory with ".agent-security-skills" appended.
 #
 # Usage:
 #   install.ps1 [-Target claude|agents|gemini|copilot] [-Scope personal|project]
-#               [-Root <pack root>] [-Gates] [-DryRun] [-Yes] [-Uninstall]
-#               [-AllowRoot] [-Help]
-#
-# The long option names (--target, --scope, ...) and the short PowerShell
-# names (-Target, -Scope, ...) are both accepted.
+#               [-Root <pack root>] [-Gates] [-DryRun] [-Yes] [-Ask]
+#               [-ForceLocal] [-ReplaceForeign] [-Uninstall] [-AllowRoot] [-Help]
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# The shared tooling lives in lib/ next to this script and is located
-# relative to the script, so a freshly cloned pack works without installation.
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 if ([string]::IsNullOrWhiteSpace($ScriptDir)) { $ScriptDir = (Get-Location).Path }
 $LibDir = Join-Path $ScriptDir 'lib'
@@ -35,6 +37,8 @@ if (-not (Test-Path -LiteralPath $LibDir -PathType Container)) {
 . (Join-Path $LibDir 'common.ps1')
 . (Join-Path $LibDir 'pack-paths.ps1')
 . (Join-Path $LibDir 'settings-merge.ps1')
+. (Join-Path $LibDir 'receipt.ps1')
+. (Join-Path $LibDir 'txn.ps1')
 
 function Show-Usage {
     Write-Output @'
@@ -48,9 +52,8 @@ Options:
                                             Default: auto-detect.
   --scope <personal|project>               personal = the user's home agent
                                             directory; project = the current
-                                            repository.
-                                            Default: personal for claude,
-                                            project for the others.
+                                            repository. Default: project for
+                                            every host.
   --root <path>                             Pack root (contains manifest.json).
                                             Default: the directory of this
                                             script.
@@ -59,11 +62,23 @@ Options:
                                             only). Default: off.
   --dry-run                                Print every action, change nothing.
   --yes, -y                                Do not prompt.
+  --ask                                    Ask before replacing a skill that
+                                            an older version of this pack
+                                            installed.
+  --force-local                            Replace a skill that was changed
+                                            locally since the pack installed
+                                            it. Without this the user's bytes
+                                            are kept and the pack's bytes are
+                                            written beside them.
+  --replace-foreign                        Replace a skill this pack does not
+                                            own. Without this the installer
+                                            refuses and writes nothing.
   --uninstall                              Delegate to uninstall.ps1.
   --allow-root                             Permit running as root.
   --help, -h                               Show this help.
 
-Everything the installer writes is listed in the receipt at the end.
+Everything the installer writes is listed in the receipt at the end, and
+recorded on disk in <state-root>/receipts/.
 '@
 }
 
@@ -77,6 +92,9 @@ $DryRun = $false
 $Yes = $false
 $Uninstall = $false
 $AllowRoot = $false
+$Ask = $false
+$ForceLocal = $false
+$ReplaceForeign = $false
 
 $argList = @($args)
 $i = 0
@@ -92,6 +110,9 @@ while ($i -lt $argList.Count) {
         '^--?gates$'            { $Gates = $true; $i++; continue }
         '^--?dry-run$'          { $DryRun = $true; $i++; continue }
         '^--?yes$'              { $Yes = $true; $i++; continue }
+        '^--?ask$'              { $Ask = $true; $i++; continue }
+        '^--?force-local$'      { $ForceLocal = $true; $i++; continue }
+        '^--?replace-foreign$'  { $ReplaceForeign = $true; $i++; continue }
         '^--?uninstall$'        { $Uninstall = $true; $i++; continue }
         '^--?allow-root$'       { $AllowRoot = $true; $i++; continue }
         '^--?help$'             { Show-Usage; exit 0 }
@@ -180,10 +201,10 @@ if ([string]::IsNullOrWhiteSpace($Target)) {
 
 # ------------------------------------------------------------- scope resolve
 
-if ([string]::IsNullOrWhiteSpace($Scope)) {
-    $Scope = 'personal'
-    if ($Target -ne 'claude') { $Scope = 'project' }
-}
+# The default is project scope for every host: a global install silently
+# changes the behaviour of every repository the user opens. Personal scope is
+# an explicit choice.
+if ([string]::IsNullOrWhiteSpace($Scope)) { $Scope = 'project' }
 if ($Scope -notin @('personal', 'project')) { Stop-WithError "unknown --scope '$Scope' (personal|project)" }
 
 $ScopeNote = ''
@@ -218,6 +239,9 @@ if (-not (Test-Path -LiteralPath $RoutingTemplate -PathType Leaf)) {
     Stop-WithError "routing template not found: $RoutingTemplate"
 }
 
+$StateRoot = ConvertTo-CanonicalPath (Get-ReceiptStateRoot $SkillsDir)
+$ReceiptFile = ConvertTo-CanonicalPath (Get-ReceiptFilePath $StateRoot $PackName $Target $Scope)
+
 # ----------------------------------------------------------------- the plan
 
 $Timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -240,6 +264,7 @@ if ($BlockFull -match '<!--\s*pack-version:') {
 $BlockCore = $BlockFull.TrimEnd("`r", "`n")
 
 $RoutingAction = 'append'
+$CurrentRegion = ''
 if (-not (Test-Path -LiteralPath $InstructionFile -PathType Leaf)) {
     $RoutingAction = 'create'
 } elseif (Test-Path -LiteralPath $InstructionFile -PathType Container) {
@@ -261,8 +286,8 @@ copy to replace. Remove the extra copies by hand and re-run.
         }
         $bOff = $existingText.IndexOf($script:MarkerBegin)
         $eOff = $existingText.IndexOf($script:MarkerEnd, $bOff)
-        $region = $existingText.Substring($bOff, ($eOff + $script:MarkerEnd.Length) - $bOff)
-        if ($region -ceq $BlockCore) { $RoutingAction = 'unchanged' } else { $RoutingAction = 'update' }
+        $CurrentRegion = $existingText.Substring($bOff, ($eOff + $script:MarkerEnd.Length) - $bOff)
+        if ($CurrentRegion -ceq $BlockCore) { $RoutingAction = 'unchanged' } else { $RoutingAction = 'update' }
     }
 }
 
@@ -273,32 +298,117 @@ $RoutingStatus = switch ($RoutingAction) {
     'unchanged' { 'unchanged (already current)' }
 }
 
-# ---------------------------------------------------------------- dry run
+# ============================================================== T0 validate
+
+Write-Hdr 'T0 validate'
+$SourceManifests = @{}
+$Unsafe = @()
+foreach ($s in $SkillsMeta) {
+    $dir = $s.dir
+    if (-not $dir) { $dir = "skills/$($s.name)" }
+    $src = Join-Path $Root $dir
+    if (-not (Test-Path -LiteralPath $src -PathType Container)) {
+        Stop-WithError "skill source directory missing: $src"
+    }
+    $SourceManifests[$s.name] = @(Get-TreeManifest $src)
+    $dst = ConvertTo-CanonicalPath (Join-Path $SkillsDir $s.name)
+    $reason = Test-ReceiptDestination $dst $SkillsDir $s.name
+    if ($reason) { $Unsafe += "  - $($s.name): $reason" }
+}
+if ($Unsafe.Count -gt 0) {
+    Write-Error ("the installation is refused; nothing was written:`n" + ($Unsafe -join "`n")) -ErrorAction Continue
+    exit 1
+}
+Write-Say "every destination resolves under $SkillsDir"
+
+# ---- SHA256SUMS: the source files are checked against the pack's own
+# content manifest. A released artefact carries a manifest that matches; a
+# working copy does not, and there a mismatch is reported but not fatal.
+if (-not (Test-ReceiptSums $Root $SkillsMeta $SourceManifests)) { exit 1 }
+
+
+# ================================================================ T1 plan
+
+Write-Hdr 'T1 plan'
+$PriorReceipt = Read-PriorReceipt $ReceiptFile
+if ($null -ne $PriorReceipt) { Write-Say "prior receipt found: $ReceiptFile" }
+else { Write-Say 'no prior receipt: every destination is treated as foreign' }
+
+$Plan = @()
+$Refusals = @()
+$Degraded = $false
+$DegradedList = @()
+$UnitId = 0
+foreach ($s in $SkillsMeta) {
+    $dst = ConvertTo-CanonicalPath (Join-Path $SkillsDir $s.name)
+    $class = Get-ReceiptClassification -Name $s.name -Source $SourceManifests[$s.name] -Destination $dst `
+        -Ask $Ask -ForceLocal $ForceLocal -ReplaceForeign $ReplaceForeign -Version $PackVersion -Prior $PriorReceipt
+    $action = $class.Action
+    if ($action -eq 'refuse') {
+        if (-not $ReplaceForeign) {
+            $Refusals += "  - $dst"
+            continue
+        }
+        $action = 'replace'
+        $class.State = 'foreign'
+    }
+    if ($action -eq 'degrade') {
+        $Degraded = $true
+        $DegradedList += "  - $dst"
+    }
+    $UnitId++
+    $Plan += [pscustomobject]@{
+        uid = $UnitId; action = $action; kind = 'skill'; name = $s.name; version = $s.version
+        path = $dst; state = $class.State; before = $class.Before; region = $null
+        srcdir = $(if ($s.dir) { $s.dir } else { "skills/$($s.name)" })
+        dstmanifest = @(Get-TreeManifest $dst)
+        files = @()
+    }
+    switch ($action) {
+        'install' { Write-Act "install      $dst (absent)" }
+        'replace' { Write-Act "replace      $dst (state before: $($class.State))" }
+        'skip'    { Write-Act "skip         $dst (already identical to $PackVersion)" }
+        'degrade' { Write-Act "degraded     $dst (changed locally; the pack's bytes go to <file>.pack-new)" }
+    }
+}
+if ($Refusals.Count -gt 0) {
+    Write-Error ("these destinations are not installed by this pack and were not touched:`n" + ($Refusals -join "`n") + "`nThe pack refuses to replace a skill it does not own.`nMove or rename the ones you want to keep, or re-run with --replace-foreign to overwrite them.") -ErrorAction Continue
+    exit 1
+}
+
+# The instruction unit: what the pack finds there now.
+$InstructionFile = ConvertTo-CanonicalPath $InstructionFile
+$InstructionName = Split-Path -Leaf $InstructionFile
+$InstructionBefore = $null
+$InstructionState = 'absent'
+if (Test-Path -LiteralPath $InstructionFile -PathType Leaf) {
+    $InstructionBefore = Get-Sha256File $InstructionFile
+    $InstructionState = 'foreign'
+    $priorInstr = Get-PriorUnit $PriorReceipt $InstructionFile
+    if ($null -ne $priorInstr) {
+        $InstructionState = 'modified'
+        $priorRegion = $null
+        if ($priorInstr.PSObject.Properties.Name -contains 'region_sha256') { $priorRegion = $priorInstr.region_sha256 }
+        if ($priorRegion -and $CurrentRegion -and (Get-Sha256Latin1 $CurrentRegion) -eq $priorRegion) {
+            $InstructionState = 'pack'
+        }
+    }
+}
+$RegionHash = Get-Sha256Latin1 $BlockCore
+
+# ============================================================== dry run
 
 if ($DryRun) {
-    Write-Hdr 'DRY RUN - nothing will be changed'
-    Write-Say "Pack        : $PackName $PackVersion"
-    Write-Say "Root        : $Root"
-    Write-Say "Target      : $Target ($script:DetectReason)"
-    Write-Say "Scope       : $Scope"
-    Write-Say "Skills dir  : $SkillsDir"
-    Write-Say "Instruction : $InstructionFile"
-    Write-Say ("Gates       : " + $(if ($Gates) { 'requested' } else { 'not requested' }))
-    Write-Hdr 'Actions'
-    Write-Say "create directory  $SkillsDir (if missing)"
-    foreach ($s in $SkillsMeta) {
-        Write-Say ("copy skill        " + $s.name + "  ->  " + (Join-Path $SkillsDir $s.name) + "  (replaces the directory as a unit)")
+    Write-PlanSummary @{
+        PackName = $PackName; PackVersion = $PackVersion; Root = $Root; Target = $Target
+        DetectReason = $script:DetectReason; Scope = $Scope; SkillsDir = $SkillsDir
+        InstructionFile = $InstructionFile; StateRoot = $StateRoot; ReceiptFile = $ReceiptFile
+        Gates = $Gates; SettingsFile = $SettingsFile; Plan = $Plan; RoutingAction = $RoutingAction
+        Timestamp = $Timestamp
     }
-    Write-Say "merge routing     $RoutingAction  ->  $InstructionFile"
-    if ($RoutingAction -in @('append', 'update')) { Write-Say "backup            $InstructionFile.bak-$Timestamp" }
-    if ($Gates) {
-        if ($Target -eq 'claude') { Write-Say "register gates    merge pack hooks into $SettingsFile (backup $SettingsFile.bak-$Timestamp)" }
-        else { Write-Say 'register gates    SKIPPED - gates are implemented for Claude Code only' }
-    }
-    Write-Say "verify            run the pack verifier for target $Target"
-    Write-Hdr 'Dry run complete - no file was created, changed or deleted'
     exit 0
 }
+
 
 # --------------------------------------------------------------- confirmation
 
@@ -311,190 +421,82 @@ if (-not $Yes) {
     Write-Say "Instruction : $InstructionFile"
     Write-Say "Routing     : $RoutingStatus"
     if ($ScopeNote) { Write-Say "Note        : $ScopeNote" }
+    if ($Degraded) { Write-Say ("Note        : " + ($DegradedList -join "`n          ")) }
     $reply = ''
     try { $reply = Read-Host 'Proceed? [y/N]' } catch { $reply = '' }
     if ($reply -notmatch '^(y|yes)$') { Write-Say 'Aborted - nothing was changed.'; exit 0 }
 }
 
-# ------------------------------------------------------------------ install
+# ============================================================== T2 - T6
+#
+# The transaction lives in lib/txn.ps1: it snapshots, stages, activates,
+# verifies and commits, and it restores the previous state when it fails.
 
-Write-Hdr "Installing $PackName $PackVersion"
-Write-Act "target      : $Target"
-Write-Act "scope       : $Scope"
-Write-Act "skills dir  : $SkillsDir"
-Write-Act "instruction : $InstructionFile"
-if ($ScopeNote) { Write-Warn $ScopeNote }
+# The id of this transaction and the UTC time it started: they are written
+# into the receipt and name the snapshot.
+$InstallId = (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ') + '-' + $PID
+$InstallTs = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
 
-if (-not (Test-Path -LiteralPath $SkillsDir -PathType Container)) {
-    New-Item -ItemType Directory -Path $SkillsDir -Force | Out-Null
+$ctx = @{
+    Plan            = $Plan
+    SourceManifests = $SourceManifests
+    SkillsMeta      = $SkillsMeta
+    SkillsDir       = $SkillsDir
+    InstructionFile = $InstructionFile
+    InstructionName = $InstructionName
+    InstructionState = $InstructionState
+    InstructionBefore = $InstructionBefore
+    RegionHash      = $RegionHash
+    SettingsFile    = $SettingsFile
+    StateRoot       = $StateRoot
+    ReceiptFile     = $ReceiptFile
+    PriorReceipt    = $PriorReceipt
+    PackName        = $PackName
+    PackVersion     = $PackVersion
+    Target          = $Target
+    Scope           = $Scope
+    Gates           = $Gates
+    GatesJson       = $GatesJson
+    GatesDir        = $GatesDir
+    Root            = $Root
+    Timestamp       = $Timestamp
+    Verifier        = $Verifier
+    VerifierRel     = $VerifierRel
+    RoutingAction   = $RoutingAction
+    BlockFull       = $BlockFull
+    BlockCore       = $BlockCore
+    Degraded        = $Degraded
+    InstallId       = $InstallId
+    InstallTs       = $InstallTs
+    Backups         = $Backups
 }
-
-foreach ($s in $SkillsMeta) {
-    $src = Join-Path $Root $s.dir
-    $dst = Join-Path $SkillsDir $s.name
-    if (-not (Test-Path -LiteralPath $src -PathType Container)) {
-        Stop-WithError "skill source directory missing: $src"
-    }
-    if (Test-Path -LiteralPath $dst) {
-        Remove-Item -LiteralPath $dst -Recurse -Force
-    }
-    Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
-    Write-Act "skill       : $($s.name) -> $dst"
+# The transaction writes its progress to the output stream, so the
+# function returns more than its result: the result is the last object.
+$txn = @(Invoke-InstallTransaction -Ctx $ctx)
+$result = if ($txn.Count -gt 0) { $txn[$txn.Count - 1] } else { $null }
+if ($null -eq $result -or -not ($result -is [hashtable])) {
+    Stop-WithError 'the install transaction produced no result'
 }
+$Verdict = $result.Verdict
+$VerifierVerdict = $result.VerifierVerdict
+$GatesStatus = $result.GatesStatus
+$GatesFailed = $result.GatesFailed
+$GatesReason = $result.GatesReason
+$FailedChecks = $result.FailedChecks
+if (-not $result.ReceiptWritten) { exit 1 }
 
-# ---- routing merge
-switch ($RoutingAction) {
-    'create' {
-        $parent = Split-Path -Parent $InstructionFile
-        if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
-            New-Item -ItemType Directory -Path $parent -Force | Out-Null
-        }
-        [System.IO.File]::WriteAllBytes($InstructionFile, (Set-ByteText $BlockFull))
-        Write-Act "routing     : created $InstructionFile"
-    }
-    'append' {
-        $parent = Split-Path -Parent $InstructionFile
-        if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
-            New-Item -ItemType Directory -Path $parent -Force | Out-Null
-        }
-        $bak = "$InstructionFile.bak-$Timestamp"
-        Copy-Item -LiteralPath $InstructionFile -Destination $bak -Force
-        $Backups.Add($bak)
-        $existing = Get-ByteText ([System.IO.File]::ReadAllBytes($InstructionFile))
-        $sep = "`n"
-        if (-not $existing.EndsWith("`n")) { $sep = "`n`n" }
-        if ([string]::IsNullOrEmpty($existing)) {
-            $newText = $BlockFull
-        } else {
-            $newText = $existing + $sep + $BlockFull
-        }
-        [System.IO.File]::WriteAllBytes($InstructionFile, (Set-ByteText $newText))
-        Write-Act "routing     : appended block to $InstructionFile"
-        Write-Act "backup      : $bak"
-    }
-    'update' {
-        $bak = "$InstructionFile.bak-$Timestamp"
-        Copy-Item -LiteralPath $InstructionFile -Destination $bak -Force
-        $Backups.Add($bak)
-        $existing = Get-ByteText ([System.IO.File]::ReadAllBytes($InstructionFile))
-        $bOff = $existing.IndexOf($script:MarkerBegin)
-        $eOff = $existing.IndexOf($script:MarkerEnd, $bOff)
-        $regionEnd = $eOff + $script:MarkerEnd.Length
-        $newText = $existing.Substring(0, $bOff) + $BlockCore + $existing.Substring($regionEnd)
-        [System.IO.File]::WriteAllBytes($InstructionFile, (Set-ByteText $newText))
-        Write-Act "routing     : updated block in $InstructionFile"
-        Write-Act "backup      : $bak"
-    }
-    'unchanged' {
-        Write-Act "routing     : unchanged in $InstructionFile"
-    }
-}
-
-# ------------------------------------------------------------------- gates
-
-# The verdict is set before the gates run so that a gate registration failure
-# is not overwritten by the verification step below.
-$Verdict = 'PASS'
-$VerifierVerdict = 'PASS'
-$GatesFailed = $false
-$GatesReason = ''
-$FailedChecks = ''
-
-if ($Gates) {
-    Write-Hdr 'Gates'
-}
-$gateResult = Register-Gates -Enabled $Gates -Target $Target -GatesJson $GatesJson `
-    -GatesDirectory $GatesDir -SettingsFile $SettingsFile -Root $Root -Timestamp $Timestamp
-foreach ($gateMessage in $gateResult.Messages) { Write-Act $gateMessage }
-$GatesStatus = $gateResult.Status
-if ($gateResult.Backup) { $Backups.Add($gateResult.Backup) }
-if ($gateResult.Error) {
-    $FailedChecks += "gates: $($gateResult.Error)`n"
-    $GatesFailed = $true
-    $GatesReason = $gateResult.Error
-}
-
-# ------------------------------------------------------------------ verify
-
-Write-Hdr 'Verification'
-if (Test-Path -LiteralPath $Verifier -PathType Leaf) {
-    $vout = ''
-    $vrc = 0
-    try {
-        $vout = (& $Verifier --target $Target --skills-dir $SkillsDir --instruction-file $InstructionFile 2>&1 | Out-String)
-        $vrc = $LASTEXITCODE
-        if ($null -eq $vrc) { $vrc = 0 }
-    } catch {
-        $vout = $_.Exception.Message
-        $vrc = 1
-    }
-    Write-Say $vout.TrimEnd()
-    if ($vrc -ne 0 -or $vout -match 'VERDICT:\s*FAIL') {
-        $VerifierVerdict = 'FAIL'
-        $FailedChecks += "pack verifier ($VerifierRel) exited $vrc`n"
-    }
-} else {
-    Write-Say 'The pack has no verify.ps1; running the installer built-in checks.'
-    $builtinFail = $false
-    $present = 0
-    foreach ($s in $SkillsMeta) {
-        if (Test-Path -LiteralPath (Join-Path $SkillsDir (Join-Path $s.name 'SKILL.md')) -PathType Leaf) { $present++ } else { $builtinFail = $true }
-    }
-    Write-Say "  skills present : $present / $($SkillsMeta.Count)"
-    if (-not $builtinFail) { Write-Say '  PASS  every manifest skill is present' } else { Write-Say '  FAIL  some skills are missing' }
-    $text = ''
-    if (Test-Path -LiteralPath $InstructionFile -PathType Leaf) {
-        $text = Get-ByteText ([System.IO.File]::ReadAllBytes($InstructionFile))
-    }
-    $nb = Get-OccurrenceCount $text $script:MarkerBegin
-    $ne = Get-OccurrenceCount $text $script:MarkerEnd
-    if ($nb -eq 1 -and $ne -eq 1) { Write-Say '  PASS  routing block present exactly once' }
-    else { Write-Say "  FAIL  routing block markers begin=$nb end=$ne"; $builtinFail = $true }
-    if ($builtinFail) { $VerifierVerdict = 'FAIL'; $FailedChecks += "built-in checks`n" }
-}
-
-# The overall verdict is decided once, here: a gates failure must not be
-# overwritten by a passing verifier, and a passing verifier must not hide a
-# gates failure.
-if ($GatesFailed -or $VerifierVerdict -eq 'FAIL') { $Verdict = 'FAIL' }
 
 # ----------------------------------------------------------------- receipt
-
-Write-Hdr 'Receipt'
-Write-Say "Pack              : $PackName $PackVersion"
-Write-Say "Target            : $Target"
-Write-Say "Scope             : $Scope"
-Write-Say "Skills directory  : $SkillsDir"
-Write-Say "Instruction file  : $InstructionFile"
-Write-Say "Routing block     : $RoutingStatus"
-Write-Say "Gates             : $GatesStatus"
-Write-Say 'Backups           :'
-if ($Backups.Count -gt 0) { foreach ($b in $Backups) { Write-Say "  $b" } }
-else { Write-Say '  (none - no file needed a backup)' }
-
-Write-Hdr 'Skills'
-Write-Say ("   {0,-32} {1,-10} {2}" -f 'SKILL', 'VERSION', 'AT DESTINATION')
-foreach ($s in $SkillsMeta) {
-    $state = 'MISSING'
-    if (Test-Path -LiteralPath (Join-Path $SkillsDir (Join-Path $s.name 'SKILL.md')) -PathType Leaf) { $state = 'present' }
-    Write-Say ("   {0,-32} {1,-10} {2}" -f $s.name, $s.version, $state)
+$summary = @{
+    Plan = $Plan; PackName = $PackName; PackVersion = $PackVersion; Target = $Target; Scope = $Scope
+    SkillsDir = $SkillsDir; InstructionFile = $InstructionFile; RoutingStatus = $RoutingStatus
+    GatesStatus = $GatesStatus; ReceiptFile = $ReceiptFile; Backups = $Backups; Degraded = $Degraded
+    DegradedList = $DegradedList; VerifierVerdict = $VerifierVerdict; GatesFailed = $GatesFailed
+    GatesReason = $GatesReason; Verdict = $Verdict; FailedChecks = $FailedChecks
 }
-
-Write-Hdr 'Verdict'
-if ($VerifierVerdict -eq 'FAIL') { Write-Say 'Verifier verdict  : FAIL' } else { Write-Say 'Verifier verdict  : PASS' }
-if ($GatesFailed) {
-    Write-Say 'Skills and routing: installed'
-    Write-Say "Gates             : NOT INSTALLED - $GatesReason"
-}
-if ($Verdict -eq 'PASS') {
-    Write-Say 'Installation      : COMPLETE'
-    exit 0
-}
-Write-Say 'Failing checks    :'
-foreach ($c in ($FailedChecks -split "`n")) { if ($c.Trim()) { Write-Say "  - $c" } }
-if ($GatesFailed -and $VerifierVerdict -ne 'FAIL') {
-    Write-Say 'Installation      : INCOMPLETE - the skills and routing were installed, but the gates are NOT in place'
-} else {
-    Write-Say 'Installation      : INCOMPLETE'
-}
+# The summary prints the receipt and returns the verdict. The verdict is
+# the last object it produced.
+$summaryOut = @(Write-ReceiptSummary $summary)
+$summaryVerdict = if ($summaryOut.Count -gt 0) { $summaryOut[$summaryOut.Count - 1] } else { $false }
+if ($summaryVerdict -eq $true) { exit 0 }
 exit 1

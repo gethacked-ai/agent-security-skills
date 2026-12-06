@@ -24,11 +24,11 @@ For explanation, design or review-only requests, do not edit project files. Use 
 
 | Task | Read |
 |---|---|
-| Inventory, readiness, prioritization | [discovery.md](references/discovery.md) |
-| Algorithm selection, hybrid or application encryption, signatures | [profiles.md](references/profiles.md) |
-| Primitive and library pins per job, key sizes, durability and receipt rules | [implementations.md](references/implementations.md) |
-| TLS, runtime capability, Go or OpenSSL | [tls.md](references/tls.md); read profiles only for algorithm/profile decisions |
-| Migration, key lifecycle, crypto agility, rollout | [migration.md](references/migration.md); select the relevant protocol reference if needed |
+| Inventory, readiness, prioritization | [discovery.md](../skills/post-quantum-cryptography/references/discovery.md) |
+| Algorithm selection, hybrid or application encryption, signatures | [profiles.md](../skills/post-quantum-cryptography/references/profiles.md) |
+| Primitive and library pins per job, key sizes, durability and receipt rules | [implementations.md](../skills/post-quantum-cryptography/references/implementations.md) |
+| TLS, runtime capability, Go or OpenSSL | [tls.md](../skills/post-quantum-cryptography/references/tls.md); read profiles only for algorithm/profile decisions |
+| Migration, key lifecycle, crypto agility, rollout | [migration.md](../skills/post-quantum-cryptography/references/migration.md); select the relevant protocol reference if needed |
 
 For unsupported stacks or protocols, consult exact-version primary documentation. NIST algorithm standardization alone does not establish a standardized application wire format or supported PKI profile. If unavailable, label recommendations unverified. Do not substitute TLS guidance for SSH, PKI, JOSE, COSE, VPNs or firmware profiles.
 

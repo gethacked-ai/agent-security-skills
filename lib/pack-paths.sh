@@ -7,9 +7,10 @@
 # and the caller has to fall back to project scope.
 
 resolve_scope_paths() {
-  if [ -z "$SCOPE" ]; then
-    if [ "$TARGET" = "claude" ]; then SCOPE="personal"; else SCOPE="project"; fi
-  fi
+  # ONE rule for the installer and the uninstaller: an empty --scope means
+  # project scope for every host.  A global install silently changes every
+  # repository's agent behaviour, so personal scope is an explicit choice.
+  if [ -z "$SCOPE" ]; then SCOPE="project"; fi
   case "$SCOPE" in
     personal|project) ;;
     *) die "unknown --scope '$SCOPE' (personal|project)" ;;
@@ -28,7 +29,7 @@ resolve_scope_paths() {
       INSTRUCTION_FILE=$(resolve_under "$HOME_DIR" "$p_instr_file")
     else
       SCOPE_NOTE="personal scope is not supported for '$TARGET'"
-      [ -n "$SCOPE_FALLBACK_REASON" ] && SCOPE_NOTE="$SCOPE_NOTE ($SCOPE_FALLBACK_REASON)"
+      [ -n "${SCOPE_FALLBACK_REASON:-}" ] && SCOPE_NOTE="$SCOPE_NOTE ($SCOPE_FALLBACK_REASON)"
       SCOPE_NOTE="$SCOPE_NOTE; falling back to project scope."
       SCOPE="project"
       SKILLS_DIR=$(resolve_under "$REPO_ROOT" "$(route_field "$TARGET" skill_dir)")

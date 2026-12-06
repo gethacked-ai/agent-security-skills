@@ -2,261 +2,661 @@
 #
 # Sourced, never executed. The merge needs a real JSON parser, so the helper
 # is written into the scratch directory: the pack ships no extra files and the
-# operator's environment is never modified.
+# operator's environment is never modified. The helper is a python program:
+# python is the interpreter the POSIX side of the pack already needs (the
+# uninstaller rewrites the settings file with python), so the merge adds no
+# dependency the pack does not already carry.
 #
-# The pack's own entries inside a settings file are recognised by the
-# "agent-security-skills" marker token or by a reference to one of the gate
-# script file names that ship in the pack's gates/ directory (basename match,
-# so the pack may be moved or re-downloaded without duplicating entries).
+# The pack's own entries inside a settings file are recognised by their marker
+# comment, "# agent-security-skills:owned", which the pack appends to every
+# hook command it installs. Ownership is decided per command, never per group
+# and never by a file name, so a user's own hook is never removed and never
+# replaced. A command installed by an older version of the pack (before the
+# marker existed) is recognised by a separate migration rule: it must name one
+# file, that file must be a gate script under this pack's gates/ directory,
+# and it must not name any other file.
+#
+# The user's settings file is edited as text: only the hooks section is
+# rewritten, everything outside it keeps the user's bytes, and the user's
+# indentation, newline and key order are preserved.
+#
+# The Windows twin is lib/settings-merge.ps1. Both use the same marker and the
+# same rules, so a pack installed on one platform is removable on the other.
 
-# write_merge_helper - materialise the node and python merge helpers.
+# write_merge_helper - materialise the python merge helper.
 write_merge_helper() {
-  cat > "$WORKDIR/merge-settings.js" <<'MERGE_JS'
-const fs = require('fs');
-const path = require('path');
-function out(s) { process.stdout.write(s + '\n'); }
-const settingsPath = process.argv[2];
-const gatesDir = process.argv[3];
-const packRoot = process.argv[4];
-const gatesPath = process.argv[5];
-const mode = process.argv[6] === 'remove' ? 'remove' : 'merge';
-const toPosix = p => p.replace(/\\/g, '/');
-function readJson(file) {
-  const raw = fs.readFileSync(file, 'utf8');
-  if (raw.trim() === '') return {};
-  return JSON.parse(raw);
-}
-let settings;
-try { settings = readJson(settingsPath); }
-catch (e) { out('ERROR=cannot parse the settings file as JSON: ' + e.message); process.exit(0); }
-if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
-  out('ERROR=the settings file is not a JSON object'); process.exit(0);
-}
-const gateNames = new Set();
-try {
-  for (const f of fs.readdirSync(gatesDir)) {
-    if (fs.statSync(path.join(gatesDir, f)).isFile()) gateNames.add(f.toLowerCase());
-  }
-} catch (e) { /* no gate scripts on disk: the marker token is the only signal */ }
-function referencesGate(cmd) {
-  if (typeof cmd !== 'string') return false;
-  if (cmd.indexOf('agent-security-skills') !== -1) return true;
-  const norm = cmd.replace(/\\/g, '/');
-  for (const tok of norm.split(/[\s"'`]+/)) {
-    if (!tok) continue;
-    const base = tok.split('/').pop().toLowerCase();
-    if (gateNames.has(base)) return true;
-  }
-  return false;
-}
-function isPackEntry(entry) {
-  if (!entry || typeof entry !== 'object') return false;
-  const list = Array.isArray(entry.hooks) ? entry.hooks : [];
-  for (const h of list) if (h && referencesGate(h.command)) return true;
-  return false;
-}
-let added = 0, replaced = 0, removed = 0;
-if (mode === 'remove') {
-  if (settings.hooks && typeof settings.hooks === 'object' && !Array.isArray(settings.hooks)) {
-    for (const event of Object.keys(settings.hooks)) {
-      const list = settings.hooks[event];
-      if (!Array.isArray(list)) continue;
-      const kept = list.filter(e => { if (isPackEntry(e)) { removed++; return false; } return true; });
-      if (kept.length === 0) delete settings.hooks[event]; else settings.hooks[event] = kept;
-    }
-    if (Object.keys(settings.hooks).length === 0) delete settings.hooks;
-  }
-} else {
-  let gates;
-  try { gates = readJson(gatesPath); }
-  catch (e) { out('ERROR=cannot parse the gate definition as JSON: ' + e.message); process.exit(0); }
-  if (!gates || typeof gates !== 'object' || Array.isArray(gates)) {
-    out('ERROR=the gate definition is not a JSON object'); process.exit(0);
-  }
-  const gdir = toPosix(path.resolve(gatesDir));
-  const proot = toPosix(path.resolve(packRoot));
-  const REL = /(^|[\s"'=])((?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.(?:sh|ps1|py|js|mjs|cmd|bat))/g;
-  function substitute(value) {
-    if (typeof value !== 'string') return value;
-    let s = value.split('{{GATES_DIR}}').join(gdir);
-    s = s.split('{{PACK_ROOT}}').join(proot);
-    s = s.replace(REL, (m, pre, rel) => {
-      const c1 = path.resolve(gatesDir, rel);
-      const c2 = path.resolve(packRoot, rel);
-      if (fs.existsSync(c1)) return pre + toPosix(c1);
-      if (fs.existsSync(c2)) return pre + toPosix(c2);
-      return m;
-    });
-    return s;
-  }
-  function substituteDeep(node) {
-    if (Array.isArray(node)) return node.map(substituteDeep);
-    if (node && typeof node === 'object') {
-      const r = {};
-      for (const k of Object.keys(node)) r[k] = substituteDeep(node[k]);
-      return r;
-    }
-    return substitute(node);
-  }
-  if (!settings.hooks || typeof settings.hooks !== 'object' || Array.isArray(settings.hooks)) settings.hooks = {};
-  const gateHooks = (gates.hooks && typeof gates.hooks === 'object') ? gates.hooks : {};
-  for (const event of Object.keys(gateHooks)) {
-    const incoming = substituteDeep(gateHooks[event]);
-    const existing = Array.isArray(settings.hooks[event]) ? settings.hooks[event].slice() : [];
-    const result = [];
-    let placed = 0;
-    for (const e of existing) {
-      if (isPackEntry(e)) {
-        if (placed < incoming.length) { result.push(incoming[placed]); placed++; replaced++; }
-        else removed++;
-      } else result.push(e);
-    }
-    while (placed < incoming.length) { result.push(incoming[placed]); placed++; added++; }
-    settings.hooks[event] = result;
-  }
-  for (const k of Object.keys(gates)) {
-    if (k === 'hooks') continue;
-    if (!(k in settings)) settings[k] = gates[k];
-  }
-}
-const before = fs.existsSync(settingsPath) ? fs.readFileSync(settingsPath, 'utf8') : null;
-const after = JSON.stringify(settings, null, 2) + '\n';
-const touched = (mode === 'remove') ? removed > 0 : (added + replaced + removed) > 0;
-const changed = touched && before !== after;
-if (changed) fs.writeFileSync(settingsPath, after);
-out('CHANGED=' + (changed ? 1 : 0));
-out('ADDED=' + added);
-out('REPLACED=' + replaced);
-out('REMOVED=' + removed);
-out('FILE=' + settingsPath);
-MERGE_JS
-
   cat > "$WORKDIR/merge-settings.py" <<'MERGE_PY'
-import json, os, re, sys
+# settings.json merge for the pack's enforcement gates - python implementation.
+#
+# Ownership of a hook command is EXACT: a command belongs to the pack only when
+# it carries the pack's marker comment. Nothing is inferred from a file name, a
+# path fragment or a keyword, so a user hook that merely mentions one of the
+# pack's file names is never touched.
+#
+# The user's file is edited as TEXT: only the hooks section is rewritten and
+# every byte outside it is left alone.
+
+import json
+import os
+import re
+import sys
+
+MARKER_COMMENT = '# agent-security-skills:owned'
+GATE_SCRIPTS = ['stop-gate.sh', 'stop-gate.ps1', 'secret-gate.sh', 'secret-gate.ps1']
+
+
+def out(s):
+    print(s)
+
+
+def fail(msg):
+    out('ERROR=' + msg)
+    sys.exit(0)
+
+
 settings_path, gates_dir, pack_root, gates_path = sys.argv[1:5]
 mode = sys.argv[5] if len(sys.argv) > 5 else 'merge'
-def out(s): print(s)
-def to_posix(p): return p.replace('\\', '/')
-def read_json(file):
-    with open(file, 'r', encoding='utf-8') as fh:
-        raw = fh.read()
-    return {} if raw.strip() == '' else json.loads(raw)
-try:
-    settings = read_json(settings_path)
-except Exception as exc:
-    out('ERROR=cannot parse the settings file as JSON: %s' % exc); sys.exit(0)
-if not isinstance(settings, dict):
-    out('ERROR=the settings file is not a JSON object'); sys.exit(0)
-gate_names = set()
-try:
-    for f in os.listdir(gates_dir):
-        if os.path.isfile(os.path.join(gates_dir, f)):
-            gate_names.add(f.lower())
-except Exception:
-    pass
-def references_gate(cmd):
-    if not isinstance(cmd, str):
-        return False
-    if 'agent-security-skills' in cmd:
-        return True
-    for tok in cmd.replace('\\', '/').split():
-        base = tok.split('/')[-1].strip('"\'').lower()
-        if base and base in gate_names:
-            return True
-    return False
-def is_pack_entry(entry):
-    if not isinstance(entry, dict):
-        return False
-    for h in entry.get('hooks') or []:
-        if isinstance(h, dict) and references_gate(h.get('command')):
-            return True
-    return False
-added = replaced = removed = 0
-if mode == 'remove':
-    hooks = settings.get('hooks')
-    if isinstance(hooks, dict):
-        for event in list(hooks.keys()):
-            lst = hooks.get(event)
-            if not isinstance(lst, list):
-                continue
-            kept = []
-            for e in lst:
-                if is_pack_entry(e):
-                    removed += 1
-                else:
-                    kept.append(e)
-            if kept:
-                hooks[event] = kept
+
+WS = ' \t\n\r'
+
+
+def is_ws(c):
+    return c in WS
+
+
+def skip_ws(text, i):
+    while i < len(text) and is_ws(text[i]):
+        i += 1
+    return i
+
+
+def read_string(text, i):
+    value = ''
+    i += 1
+    while i < len(text):
+        c = text[i]
+        if c == '"':
+            return value, i + 1
+        if c == '\\':
+            e = text[i + 1]
+            i += 2
+            if e == 'n':
+                value += '\n'
+            elif e == 't':
+                value += '\t'
+            elif e == 'r':
+                value += '\r'
+            elif e == 'b':
+                value += '\b'
+            elif e == 'f':
+                value += '\f'
+            elif e == 'u':
+                value += chr(int(text[i:i + 4], 16))
+                i += 4
             else:
-                del hooks[event]
-        if not hooks:
-            settings.pop('hooks', None)
-else:
+                value += e
+            continue
+        value += c
+        i += 1
+    return value, i
+
+
+def skip_value(text, i):
+    c = text[i]
+    if c == '"':
+        return read_string(text, i)[1]
+    if c in '{[':
+        depth = 0
+        while i < len(text):
+            ch = text[i]
+            if ch == '"':
+                i = read_string(text, i)[1]
+                continue
+            if ch in '{[':
+                depth += 1
+            elif ch in '}]':
+                depth -= 1
+                if depth == 0:
+                    return i + 1
+            i += 1
+        return i
+    while i < len(text) and (not is_ws(text[i]) and text[i] not in ',}]'):
+        i += 1
+    return i
+
+
+def scan_object(text, obj_start):
+    """The properties of the object that starts at obj_start."""
+    props = []
+    i = skip_ws(text, obj_start + 1)
+    while i < len(text) and text[i] != '}':
+        if text[i] == ',':
+            i = skip_ws(text, i + 1)
+            continue
+        key_start = i
+        key, i = read_string(text, i)
+        i = skip_ws(text, i)
+        i += 1
+        i = skip_ws(text, i)
+        val_start = i
+        val_end = skip_value(text, val_start)
+        props.append({'key': key, 'key_start': key_start,
+                      'val_start': val_start, 'val_end': val_end})
+        i = skip_ws(text, val_end)
+    return {'props': props, 'close': i, 'start': obj_start}
+
+
+def scan_array(text, arr_start):
+    """The items of the array that starts at arr_start."""
+    items = []
+    i = skip_ws(text, arr_start + 1)
+    while i < len(text) and text[i] != ']':
+        if text[i] == ',':
+            i = skip_ws(text, i + 1)
+            continue
+        start = i
+        end = skip_value(text, start)
+        items.append({'start': start, 'end': end})
+        i = skip_ws(text, end)
+    return {'items': items, 'close': i, 'start': arr_start}
+
+
+def find_prop(props, name):
+    for p in props:
+        if p['key'] == name:
+            return p
+    return None
+
+
+def indent_of(text, index):
+    """The whitespace in front of the line that holds index."""
+    start = text.rfind('\n', 0, index - 1) + 1
+    i = start
+    while i < len(text) and text[i] in ' \t':
+        i += 1
+    if i != index:
+        return ''
+    return text[start:i]
+
+
+def ws_start_before(text, index):
+    """The start of the whitespace run that ends at index."""
+    i = index
+    while i > 0 and is_ws(text[i - 1]):
+        i -= 1
+    return i
+
+
+# ------------------------------------------------------------ ownership ---
+
+def is_marked(command):
+    return isinstance(command, str) and MARKER_COMMENT in command
+
+
+def file_refs(command):
+    """The file paths a command mentions."""
+    refs = []
+    for tok in re.split(r'[\s"\'`]+', command):
+        if not tok:
+            continue
+        tok = re.sub(r'[),;]+$', '', tok)
+        if not tok:
+            continue
+        if '/' in tok or '\\' in tok or re.search(r'\.[A-Za-z0-9]{1,8}$', tok):
+            refs.append(tok)
+    return refs
+
+
+def norm_path(p):
+    s = p.replace('\\', '/')
+    prefix = ''
+    m = re.match(r'^([A-Za-z]:)/', s)
+    if m:
+        prefix = m.group(1).upper()
+        s = s[len(m.group(1)):]
+    absolute = s.startswith('/')
+    parts = []
+    for part in s.split('/'):
+        if part == '' or part == '.':
+            continue
+        if part == '..':
+            if parts:
+                parts.pop()
+            continue
+        parts.append(part)
+    return prefix + ('/' if absolute else '') + '/'.join(parts)
+
+
+def is_legacy_pack(command, gates_dir):
+    """True for a command an older pack version installed: it names exactly one
+    file, that file is a gate script under the pack's own gates directory, and
+    nothing else."""
+    if not isinstance(command, str) or not command:
+        return False
+    if is_marked(command):
+        return False
+    refs = file_refs(command)
+    if len(refs) != 1:
+        return False
+    ref = refs[0]
+    if '/' not in ref and '\\' not in ref:
+        return False
+    norm = norm_path(ref)
+    directory = norm_path(gates_dir)
+    if not directory or not norm.startswith(directory + '/'):
+        return False
+    return norm.split('/')[-1] in GATE_SCRIPTS
+
+
+# -------------------------------------------------------------- editing ---
+
+def apply_edits(text, edits):
+    edits.sort(key=lambda e: (e['start'], e['order']))
+    result = []
+    pos = 0
+    for e in edits:
+        if e['start'] < pos:
+            continue
+        result.append(text[pos:e['start']])
+        result.append(e['text'])
+        pos = e['end']
+    result.append(text[pos:])
+    return ''.join(result)
+
+
+def removal_ranges(items, drop):
+    """The text ranges that drop the given items of an array."""
+    ranges = []
+    i = 0
+    while i < len(items):
+        if i not in drop:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(items) and (j + 1) in drop:
+            j += 1
+        if j + 1 < len(items):
+            ranges.append({'start': items[i]['start'], 'end': items[j + 1]['start']})
+        elif i > 0:
+            ranges.append({'start': items[i - 1]['end'], 'end': items[j]['end']})
+        else:
+            ranges.append({'start': items[i]['start'], 'end': items[j]['end']})
+        i = j + 1
+    return ranges
+
+
+def remove_prop_range(obj, index):
+    """The text range that drops one property of an object."""
+    props = obj['props']
+    if index < len(props) - 1:
+        return {'start': props[index]['key_start'], 'end': props[index + 1]['key_start']}
+    if index > 0:
+        return {'start': props[index - 1]['val_end'], 'end': props[index]['val_end']}
+    return {'start': obj['start'] + 1, 'end': obj['close']}
+
+
+def prop_removal_ranges(props, drop):
+    """The text ranges that drop the given properties of an object, so that two
+    dropped neighbours never overlap."""
+    ranges = []
+    i = 0
+    while i < len(props):
+        if i not in drop:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(props) and (j + 1) in drop:
+            j += 1
+        if j + 1 < len(props):
+            ranges.append({'start': props[i]['key_start'], 'end': props[j + 1]['key_start']})
+        elif i > 0:
+            ranges.append({'start': props[i - 1]['val_end'], 'end': props[j]['val_end']})
+        else:
+            ranges.append({'start': props[i]['key_start'], 'end': props[j]['val_end']})
+        i = j + 1
+    return ranges
+
+
+# ------------------------------------------------------------- writing ----
+
+def dump_json(value, unit, indent, nl):
+    """The pack's own JSON, in the user's indentation style. `indent` is the
+    indentation of the line the value sits on."""
+    if unit == '':
+        return json.dumps(value, separators=(',', ':'), ensure_ascii=False)
+    raw = json.dumps(value, indent=2, ensure_ascii=False)
+    lines = raw.split('\n')
+    result = []
+    for i, line in enumerate(lines):
+        if i == 0:
+            result.append(line)
+            continue
+        stripped = line.lstrip(' ')
+        depth = (len(line) - len(stripped)) // 2
+        result.append(indent + unit * depth + stripped)
+    return nl.join(result)
+
+
+def detect_style(text, root_empty):
+    nl = '\r\n' if '\r\n' in text else '\n'
+    unit = None
+    lines = text.split('\n')
+    for line in lines[1:]:
+        m = re.match(r'^[ \t]+', line)
+        if not m:
+            continue
+        if unit is None or len(m.group(0)) < len(unit):
+            unit = m.group(0)
+    if unit is None:
+        unit = '  ' if root_empty else ''
+    return {'nl': nl, 'unit': unit}
+
+
+# ----------------------------------------------------------- the merge ----
+
+def read_json(file):
+    with open(file, 'r', encoding='utf-8') as handle:
+        raw = handle.read()
+    return {} if raw.strip() == '' else json.loads(raw)
+
+
+before = ''
+if os.path.exists(settings_path):
+    with open(settings_path, 'r', encoding='utf-8') as handle:
+        before = handle.read()
+text = before
+fresh = text.strip() == ''
+
+try:
+    settings = {} if fresh else json.loads(text)
+except Exception as exc:
+    fail('cannot parse the settings file as JSON: %s' % exc)
+if not isinstance(settings, dict):
+    fail('the settings file is not a JSON object')
+
+root_start = 0 if fresh else skip_ws(text, 0)
+if not fresh and text[root_start] != '{':
+    fail('the settings file is not a JSON object')
+root = {'props': [], 'close': 0, 'start': 0} if fresh else scan_object(text, root_start)
+style = detect_style(text, len(root['props']) == 0)
+unit = style['unit']
+nl = style['nl']
+root_indent = '' if fresh else indent_of(text, root['start'])
+
+hooks_prop = find_prop(root['props'], 'hooks')
+hooks = scan_object(text, hooks_prop['val_start']) if hooks_prop else None
+
+edits = []
+order = [0]
+document = [None]
+
+
+def edit(start, end, replacement):
+    edits.append({'start': start, 'end': end, 'text': replacement, 'order': order[0]})
+    order[0] += 1
+
+
+counters = {'added': 0, 'replaced': 0, 'removed': 0, 'legacy': 0}
+
+# ---- the pack's own gate definition
+incoming = []
+gate_raw = None
+if mode == 'merge':
     try:
         gates = read_json(gates_path)
     except Exception as exc:
-        out('ERROR=cannot parse the gate definition as JSON: %s' % exc); sys.exit(0)
+        fail('cannot parse the gate definition as JSON: %s' % exc)
     if not isinstance(gates, dict):
-        out('ERROR=the gate definition is not a JSON object'); sys.exit(0)
-    gdir = to_posix(os.path.abspath(gates_dir))
-    proot = to_posix(os.path.abspath(pack_root))
-    REL = re.compile(r'(^|[\s"\'=])((?:[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\.(?:sh|ps1|py|js|mjs|cmd|bat))')
+        fail('the gate definition is not a JSON object')
+    gate_raw = gates
+    gdir = os.path.abspath(gates_dir).replace('\\', '/')
+    proot = os.path.abspath(pack_root).replace('\\', '/')
+    rel_re = re.compile(r'(^|[\s"\'=])((?:[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\.(?:sh|ps1|py|js|mjs|cmd|bat))')
+
     def substitute(value):
         if not isinstance(value, str):
             return value
         s = value.replace('{{GATES_DIR}}', gdir).replace('{{PACK_ROOT}}', proot)
+
         def fix(m):
             pre, rel = m.group(1), m.group(2)
             for base in (gates_dir, pack_root):
-                cand = os.path.abspath(os.path.join(base, rel))
-                if os.path.exists(cand):
-                    return pre + to_posix(cand)
+                candidate = os.path.abspath(os.path.join(base, rel))
+                if os.path.exists(candidate):
+                    return pre + candidate.replace('\\', '/')
             return m.group(0)
-        return REL.sub(fix, s)
+
+        return rel_re.sub(fix, s)
+
     def substitute_deep(node):
         if isinstance(node, list):
             return [substitute_deep(x) for x in node]
         if isinstance(node, dict):
             return dict((k, substitute_deep(v)) for k, v in node.items())
         return substitute(node)
-    if not isinstance(settings.get('hooks'), dict):
-        settings['hooks'] = {}
-    gate_hooks = gates.get('hooks') if isinstance(gates.get('hooks'), dict) else {}
+
+    gate_hooks = gates.get('hooks')
+    if not isinstance(gate_hooks, dict):
+        gate_hooks = {}
     for event in gate_hooks:
-        incoming = substitute_deep(gate_hooks[event])
-        existing = list(settings['hooks'].get(event) or [])
-        result = []
-        placed = 0
-        for e in existing:
-            if is_pack_entry(e):
-                if placed < len(incoming):
-                    result.append(incoming[placed]); placed += 1; replaced += 1
+        groups = []
+        for raw_group in (gate_hooks[event] if isinstance(gate_hooks[event], list) else []):
+            group = substitute_deep(raw_group)
+            if not isinstance(group, dict):
+                continue
+            commands = []
+            for command in (group.get('hooks') if isinstance(group.get('hooks'), list) else []):
+                if not isinstance(command, dict):
+                    continue
+                cmd = dict((k, substitute(v)) for k, v in command.items())
+                if isinstance(cmd.get('command'), str):
+                    cmd['command'] = cmd['command'] + ' ' + MARKER_COMMENT
+                commands.append(cmd)
+            group['hooks'] = commands
+            groups.append(group)
+        incoming.append({'event': event, 'groups': groups})
+
+
+# ---- helpers over the user's file
+
+def group_info(group_start):
+    """The command objects of one hook group."""
+    obj = scan_object(text, group_start)
+    gh = find_prop(obj['props'], 'hooks')
+    arr = scan_array(text, gh['val_start']) if gh else {'items': [], 'close': group_start, 'start': group_start}
+    cmds = []
+    for item in arr['items']:
+        props = scan_object(text, item['start'])['props']
+        cp = find_prop(props, 'command')
+        value = ''
+        if cp:
+            value = read_string(text, cp['val_start'])[0]
+        cmds.append({'start': item['start'], 'end': item['end'], 'command': value})
+    return {'start': group_start, 'arr': arr, 'cmds': cmds}
+
+
+def is_multiline(obj):
+    return '\n' in text[obj['start']:obj['close']]
+
+
+def item_indent(arr, fallback):
+    if arr['items']:
+        ind = indent_of(text, arr['items'][-1]['start'])
+        if ind:
+            return ind
+    return fallback
+
+
+def separator_for(arr, indent):
+    if not is_multiline(arr):
+        return ' '
+    return nl + indent
+
+
+def prop_indent_of(obj):
+    obj_indent = indent_of(text, obj['start'])
+    if obj['props']:
+        return indent_of(text, obj['props'][-1]['key_start'])
+    return obj_indent + unit
+
+
+def append_prop_to(obj, name, value_text):
+    """Add one property to an object, in the file's own style."""
+    obj_indent = indent_of(text, obj['start'])
+    prop_indent = prop_indent_of(obj)
+    body = json.dumps(name) + ': ' + value_text
+    if obj['props']:
+        sep = nl + prop_indent if is_multiline(obj) else ' '
+        at = ws_start_before(text, obj['close'])
+        edit(at, at, ',' + sep + body)
+    elif is_multiline(obj):
+        edit(obj['start'] + 1, obj['close'], nl + prop_indent + body + nl + obj_indent)
+    else:
+        edit(obj['start'] + 1, obj['close'], body)
+
+
+if mode == 'remove':
+    if hooks:
+        drop_events = set()
+        inner_edits = []
+        for e, event in enumerate(hooks['props']):
+            arr = scan_array(text, event['val_start'])
+            drop_groups = set()
+            cmd_edits = []
+            for g, item in enumerate(arr['items']):
+                info = group_info(item['start'])
+                drop = set()
+                for c, cmd in enumerate(info['cmds']):
+                    command = cmd['command']
+                    if is_marked(command):
+                        drop.add(c)
+                        counters['removed'] += 1
+                    elif is_legacy_pack(command, gates_dir):
+                        drop.add(c)
+                        counters['removed'] += 1
+                        counters['legacy'] += 1
+                if not drop:
+                    continue
+                if info['cmds'] and len(drop) == len(info['cmds']):
+                    drop_groups.add(g)
                 else:
-                    removed += 1
-            else:
-                result.append(e)
-        while placed < len(incoming):
-            result.append(incoming[placed]); placed += 1; added += 1
-        settings['hooks'][event] = result
-    for k in gates:
-        if k == 'hooks':
+                    cmd_edits.extend(removal_ranges(info['arr']['items'], drop))
+            if arr['items'] and len(drop_groups) == len(arr['items']):
+                drop_events.add(e)
+                continue
+            inner_edits.extend(cmd_edits)
+            inner_edits.extend(removal_ranges(arr['items'], drop_groups))
+        if drop_events and len(drop_events) == len(hooks['props']):
+            r = remove_prop_range(root, root['props'].index(hooks_prop))
+            edit(r['start'], r['end'], '')
+        else:
+            for r in inner_edits:
+                edit(r['start'], r['end'], '')
+            for r in prop_removal_ranges(hooks['props'], drop_events):
+                edit(r['start'], r['end'], '')
+else:
+    new_events = []
+    for spec in incoming:
+        event_prop = find_prop(hooks['props'], spec['event']) if hooks else None
+        if not event_prop:
+            new_events.append({'name': spec['event'], 'groups': spec['groups']})
+            counters['added'] += len(spec['groups'])
             continue
-        if k not in settings:
-            settings[k] = gates[k]
-before = None
-if os.path.exists(settings_path):
-    with open(settings_path, 'r', encoding='utf-8') as fh:
-        before = fh.read()
-after = json.dumps(settings, indent=2) + '\n'
-touched = (removed > 0) if mode == 'remove' else ((added + replaced + removed) > 0)
-changed = touched and before != after
+        arr = scan_array(text, event_prop['val_start'])
+        placed = 0
+        for item in arr['items']:
+            info = group_info(item['start'])
+            own = []
+            for c, cmd in enumerate(info['cmds']):
+                command = cmd['command']
+                if is_marked(command):
+                    own.append({'index': c, 'legacy': False})
+                elif is_legacy_pack(command, gates_dir):
+                    own.append({'index': c, 'legacy': True})
+            if not own:
+                continue
+            group = spec['groups'][placed] if placed < len(spec['groups']) else None
+            if group is None:
+                drop = set()
+                for o in own:
+                    drop.add(o['index'])
+                    counters['removed'] += 1
+                    if o['legacy']:
+                        counters['legacy'] += 1
+                for r in removal_ranges(info['arr']['items'], drop):
+                    edit(r['start'], r['end'], '')
+                continue
+            indent = item_indent(info['arr'], indent_of(text, info['start']) + unit)
+            sep = separator_for(info['arr'], indent)
+            texts = [dump_json(c, unit, indent, nl) for c in group['hooks']]
+            first = own[0]['index']
+            edit(info['cmds'][first]['start'], info['cmds'][first]['end'], (',' + sep).join(texts))
+            counters['replaced'] += 1
+            if own[0]['legacy']:
+                counters['legacy'] += 1
+            drop = set()
+            for k in range(1, len(own)):
+                drop.add(own[k]['index'])
+                counters['removed'] += 1
+                if own[k]['legacy']:
+                    counters['legacy'] += 1
+            if drop:
+                for r in removal_ranges(info['arr']['items'], drop):
+                    edit(r['start'], r['end'], '')
+            placed += 1
+        if placed < len(spec['groups']):
+            indent = item_indent(arr, indent_of(text, event_prop['val_start']) + unit)
+            sep = separator_for(arr, indent)
+            texts = [dump_json(spec['groups'][k], unit, indent, nl)
+                     for k in range(placed, len(spec['groups']))]
+            at = ws_start_before(text, arr['close'])
+            edit(at, at, (',' if arr['items'] else '') + sep + (',' + sep).join(texts))
+            counters['added'] += len(spec['groups']) - placed
+
+    extra = [k for k in (gate_raw or {}) if k != 'hooks']
+    if fresh:
+        built = {}
+        if new_events:
+            hooks_value = {}
+            for p in new_events:
+                hooks_value[p['name']] = p['groups']
+            built['hooks'] = hooks_value
+        for key in extra:
+            built[key] = gate_raw[key]
+        if built:
+            document[0] = dump_json(built, unit, root_indent, nl) + nl
+    else:
+        if new_events:
+            if not hooks:
+                built = {}
+                for p in new_events:
+                    built[p['name']] = p['groups']
+                append_prop_to(root, 'hooks', dump_json(built, unit, prop_indent_of(root), nl))
+            else:
+                prop_indent = prop_indent_of(hooks)
+                for p in new_events:
+                    append_prop_to(hooks, p['name'], dump_json(p['groups'], unit, prop_indent, nl))
+        for key in extra:
+            if find_prop(root['props'], key):
+                continue
+            append_prop_to(root, key, dump_json(gate_raw[key], unit, prop_indent_of(root), nl))
+
+# ---- write it out
+after = document[0] if document[0] is not None else apply_edits(text, edits)
+touched = counters['removed'] > 0 if mode == 'remove' else (
+    counters['added'] + counters['replaced'] + counters['removed']) > 0
+changed = touched and after != before
 if changed:
-    with open(settings_path, 'w', encoding='utf-8', newline='') as fh:
-        fh.write(after)
+    try:
+        with open(settings_path, 'w', encoding='utf-8', newline='') as handle:
+            handle.write(after)
+    except Exception as exc:
+        fail('cannot write the settings file: %s' % exc)
 out('CHANGED=%d' % (1 if changed else 0))
-out('ADDED=%d' % added)
-out('REPLACED=%d' % replaced)
-out('REMOVED=%d' % removed)
+out('ADDED=%d' % counters['added'])
+out('REPLACED=%d' % counters['replaced'])
+out('REMOVED=%d' % counters['removed'])
+out('LEGACY_REMOVED=%d' % counters['legacy'])
 out('FILE=%s' % settings_path)
 MERGE_PY
 }
@@ -291,15 +691,13 @@ settings_merge() {
   local settings="$1" gates_dir="$2" pack_root="$3" gates_json="$4" mode="$5" out="$6"
   local runner="" script="" rc=0
   write_merge_helper
-  if command -v node >/dev/null 2>&1; then
-    runner="node"; script="$WORKDIR/merge-settings.js"
-  elif command -v python3 >/dev/null 2>&1; then
+  if command -v python3 >/dev/null 2>&1; then
     runner="python3"; script="$WORKDIR/merge-settings.py"
   elif command -v python >/dev/null 2>&1; then
     runner="python"; script="$WORKDIR/merge-settings.py"
   else
     : > "$out"
-    printf 'no node or python on PATH to merge settings.json safely\n' > "$WORKDIR/gates.err"
+    printf 'no python on PATH to merge settings.json safely\n' > "$WORKDIR/gates.err"
     return 1
   fi
   "$runner" "$script" "$settings" "$gates_dir" "$pack_root" "$gates_json" "$mode" > "$out" 2>"$WORKDIR/gates.err" || rc=$?
@@ -339,11 +737,11 @@ gates_register() {
     GATES_STATUS="NOT INSTALLED - the settings file could not be merged"
     GATES_INSTALLED="no"
     GATES_FAILED="1"
-    GATES_REASON="no JSON interpreter (node or python) is on PATH, so the gate hooks could not be merged into $settings_file"
-    warn "Could not register the gates: no JSON interpreter (node or python) is on PATH."
+    GATES_REASON="no JSON interpreter (python) is on PATH, so the gate hooks could not be merged into $settings_file"
+    warn "Could not register the gates: no JSON interpreter (python) is on PATH."
     warn "The gates are NOT installed and $settings_file was not changed."
     print_gates_err
-    FAILED_CHECKS="${FAILED_CHECKS}gates: could not merge the gate hooks into $settings_file (no node or python on PATH)
+    FAILED_CHECKS="${FAILED_CHECKS}gates: could not merge the gate hooks into $settings_file (no python on PATH)
 "
     return 1
   fi
@@ -352,6 +750,14 @@ gates_register() {
   g_repl=$(sed -n 's/^REPLACED=//p' "$merge_out" | head -1)
   g_removed=$(sed -n 's/^REMOVED=//p' "$merge_out" | head -1)
   g_error=$(sed -n 's/^ERROR=//p' "$merge_out" | head -1)
+  g_legacy=$(sed -n 's/^LEGACY_REMOVED=//p' "$merge_out" | head -1)
+  case "$g_legacy" in
+    ''|*[!0-9]*) g_legacy=0 ;;
+  esac
+  legacy_note=""
+  if [ "$g_legacy" -gt 0 ]; then
+    legacy_note=", $g_legacy legacy entries migrated"
+  fi
   if [ -n "$g_error" ]; then
     if [ "$created" = "1" ]; then rm -f -- "$settings_file"; fi
     GATES_STATUS="NOT INSTALLED - $g_error"
@@ -372,9 +778,9 @@ gates_register() {
       add_backup "$bak"
       act "backup      : $bak"
     fi
-    act "gates       : registered in $settings_file (added $g_added, replaced $g_repl, removed $g_removed)"
+    act "gates       : registered in $settings_file (added $g_added, replaced $g_repl, removed $g_removed$legacy_note)"
     GATES_INSTALLED="yes"
-    GATES_STATUS="installed (added $g_added, replaced $g_repl, removed $g_removed)"
+    GATES_STATUS="installed (added $g_added, replaced $g_repl, removed $g_removed$legacy_note)"
   else
     act "gates       : already registered in $settings_file - unchanged"
     GATES_INSTALLED="yes"
@@ -394,13 +800,21 @@ gates_unregister() {
   if [ "$rc" -ne 0 ]; then
     GATES_REMOVED="failed - the settings file could not be merged, so the pack's gate entries are still registered"
     GATES_FAILED="1"
-    warn "Could not remove the gate entries: no JSON interpreter (node or python) is on PATH."
+    warn "Could not remove the gate entries: no JSON interpreter (python) is on PATH."
     warn "The pack's gate entries are still registered in $settings_file."
     print_gates_err
     return 1
   fi
   g_error=$(sed -n 's/^ERROR=//p' "$merge_out" | head -1)
   g_removed=$(sed -n 's/^REMOVED=//p' "$merge_out" | head -1)
+  g_legacy=$(sed -n 's/^LEGACY_REMOVED=//p' "$merge_out" | head -1)
+  case "$g_legacy" in
+    ''|*[!0-9]*) g_legacy=0 ;;
+  esac
+  legacy_note=""
+  if [ "$g_legacy" -gt 0 ]; then
+    legacy_note=", $g_legacy of them legacy entries"
+  fi
   if [ -n "$g_error" ]; then
     GATES_REMOVED="failed - $g_error"
     GATES_FAILED="1"
@@ -408,7 +822,7 @@ gates_unregister() {
     print_gates_err
     return 1
   fi
-  GATES_REMOVED="yes ($g_removed pack entries removed from $settings_file)"
-  act "gates       : removed $g_removed pack entries from $settings_file"
+  GATES_REMOVED="yes ($g_removed pack entries removed from $settings_file$legacy_note)"
+  act "gates       : removed $g_removed pack entries from $settings_file$legacy_note"
   return 0
 }
